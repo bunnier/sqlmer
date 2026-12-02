@@ -374,7 +374,7 @@ func decoratedDemo() {
 
 ## 类型映射
 
-> nullable 的列，如果值为 NULL，均以 nil 返回。
+> SQL `NULL` 映射为 `nil`，长度为零的二进制值保留为 `[]byte{}`。
 
 ### MySql
 

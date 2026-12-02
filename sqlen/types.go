@@ -57,6 +57,10 @@ func extractNullableColumnValue(columnType *sql.ColumnType, srcP *any) {
 			break
 		}
 		*srcP = src.Time
+	case []byte:
+		if src == nil {
+			*srcP = nil
+		}
 	case sql.RawBytes:
 		if src == nil {
 			*srcP = nil
