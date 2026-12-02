@@ -411,7 +411,9 @@ func decoratedDemo() {
 
 ## 测试用例
 
-测试用例 Schema：
+向 `main` 推送代码或提交以 `main` 为目标的 PR 时，GitHub Actions 会构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
+
+在本地运行同一套回归测试时，先按以下步骤配置数据库，准备好测试表后执行 `SQLMER_REQUIRE_TEST_DB=1 go test -race -count=1 -p 1 ./...`。`mysql` 和 `wrap` 共用测试表，按包串行执行可避免它们同时修改同一批记录。
 
 1. 默认的数据库连接字符串定义在 `internal/testenv/conf.go` 里，默认使用本机的测试库。当需要自定义测试库连接字符串时，可在项目的根（和当前 README 同级）下新建 `.db.json`，当此文件存在时，会自动加载此文件。文件格式为：
 

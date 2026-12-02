@@ -5,18 +5,63 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: test
+          MYSQL_USER: testuser
+          MYSQL_PASSWORD: testuser
+        ports:
+          - 127.0.0.1:13306:3306
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -u$MYSQL_USER -p$MYSQL_PASSWORD $MYSQL_DATABASE -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Sqlmer_Test_2022
+        ports:
+          - 127.0.0.1:11433:1433
+        options: >-
+          --health-cmd="/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $MSSQL_SA_PASSWORD -C -b -Q 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+
     steps:
-    - uses: actions/checkout@v2
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
 
-    - name: Set up Go
-      uses: actions/setup-go@v2
-      with:
-        go-version: 1.24.0
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
 
-    - name: Build
-      run: go build -v ./...
+      - name: Prepare test databases
+        run: |
+          cat > .db.json <<'JSON'
+          {
+            "mysql": "testuser:testuser@tcp(127.0.0.1:13306)/test",
+            "sqlserver": "server=127.0.0.1;port=11433;database=tempdb;user id=sa;password=Sqlmer_Test_2022"
+          }
+          JSON
+          go run ./internal/testcmd -a PREPARE
+
+      - name: Run regression tests
+        env:
+          SQLMER_REQUIRE_TEST_DB: "1"
+        # mysql and wrap modify the same transaction fixtures.
+        run: go test -race -count=1 -p 1 ./...
