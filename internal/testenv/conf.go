@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/bunnier/sqlmer"
@@ -89,4 +90,14 @@ func NewSqliteClient() (sqlmer.DbClient, error) {
 		sqlmer.WithConnTimeout(DefaultTimeout),
 		sqlmer.WithExecTimeout(DefaultTimeout),
 	)
+}
+
+// SkipUnavailableDB allows local smoke tests to skip an unavailable database.
+// CI sets SQLMER_REQUIRE_TEST_DB when it provisions the database for the suite.
+func SkipUnavailableDB(t testing.TB, err error) {
+	t.Helper()
+	if os.Getenv("SQLMER_REQUIRE_TEST_DB") == "1" {
+		t.Fatalf("integration database unavailable: %v", err)
+	}
+	t.Skipf("integration database unavailable: %v", err)
 }

@@ -39,7 +39,7 @@ func getMysqlClientOrSkip(t *testing.T) sqlmer.DbClient {
 
 	mysqlClient, err := testenv.NewMysqlClient()
 	if err != nil {
-		t.Skipf("skip mysql integration smoke test: %v", err)
+		testenv.SkipUnavailableDB(t, err)
 	}
 	return mysqlClient
 }

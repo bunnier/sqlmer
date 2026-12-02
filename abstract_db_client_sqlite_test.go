@@ -228,6 +228,19 @@ func Test_AbstractDbClient_SliceGet(t *testing.T) {
 	}
 }
 
+func Test_AbstractDbClient_SliceGet_distinguishes_empty_and_null_blob(t *testing.T) {
+	dbClient := newSqliteDbClientForAbstractDbTest(t)
+
+	got, err := dbClient.SliceGet("SELECT x'' AS data UNION ALL SELECT NULL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"data": []byte{}}, {"data": nil}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("SliceGet() = %#v, want %#v", got, want)
+	}
+}
+
 func Test_AbstractDbClient_Rows(t *testing.T) {
 	dbClient := newSqliteDbClientForAbstractDbTest(t)
 

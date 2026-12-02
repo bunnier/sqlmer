@@ -20,10 +20,10 @@ func getMsSqlClientOrSkip(t *testing.T) sqlmer.DbClient {
 
 	dbClient, err := testenv.NewSqlServerClient()
 	if err != nil {
-		t.Skipf("skip mssql integration smoke test: %v", err)
+		testenv.SkipUnavailableDB(t, err)
 	}
 	if _, _, err = dbClient.Scalar("SELECT 1"); err != nil {
-		t.Skipf("skip mssql integration smoke test: %v", err)
+		testenv.SkipUnavailableDB(t, err)
 	}
 	return dbClient
 }
