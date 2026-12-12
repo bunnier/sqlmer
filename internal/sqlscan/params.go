@@ -1,0 +1,96 @@
+// Package sqlscan 定位 SQL 中的命名参数，跳过注释、字符串及引用的标识符。
+package sqlscan
+
+import (
+	"iter"
+	"strings"
+)
+
+type Dialect uint8
+
+const (
+	SQLite Dialect = iota
+	MySQL
+	SQLServer
+)
+
+// Parameters 返回 @name 或 @@ 的字节区间 [start, end)，由绑定器决定如何处理 @@。
+func (d Dialect) Parameters(query string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for i := 0; i < len(query); {
+			c := query[i]
+			switch {
+			case c == '@':
+				start := i
+				i++
+				if i < len(query) && query[i] == '@' {
+					i++
+				} else {
+					for i < len(query) && isNameChar(query[i]) {
+						i++
+					}
+				}
+				if i > start+1 && !yield(start, i) {
+					return
+				}
+			case c == '\'' || c == '"' || c == '`' && d != SQLServer:
+				i = quotedEnd(query, i+1, c, d == MySQL && c != '`')
+			case c == '[' && d != MySQL:
+				i = quotedEnd(query, i+1, ']', false)
+			case c == '/' && d == MySQL && strings.HasPrefix(query[i:], "/*!"):
+				// MySQL 会执行这类注释中的 SQL，继续扫描其中的参数。
+				i += 3
+			case c == '/' && strings.HasPrefix(query[i:], "/*"):
+				i = d.blockCommentEnd(query, i+2)
+			case c == '#' && d == MySQL, c == '-' && d.lineComment(query[i:]):
+				for i < len(query) && query[i] != '\n' && !(d == SQLServer && query[i] == '\r') {
+					i++
+				}
+			default:
+				i++
+			}
+		}
+	}
+}
+
+func isNameChar(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
+}
+
+func (d Dialect) lineComment(s string) bool {
+	// MySQL 的 -- 后必须是空白或控制字符，避免将 1--2 当作注释。
+	return strings.HasPrefix(s, "--") && (d != MySQL || len(s) == 2 || s[2] <= ' ')
+}
+
+func quotedEnd(s string, i int, quote byte, backslash bool) int {
+	for i < len(s) {
+		c := s[i]
+		i++
+		if backslash && c == '\\' && i < len(s) {
+			i++
+		} else if c == quote {
+			if i == len(s) || s[i] != quote {
+				break
+			}
+			i++ // 连续两个引号表示转义。
+		}
+	}
+	return i
+}
+
+func (d Dialect) blockCommentEnd(s string, i int) int {
+	depth := 1
+	for i < len(s) && depth > 0 {
+		switch {
+		case strings.HasPrefix(s[i:], "*/"):
+			depth--
+			i += 2
+		case d == SQLServer && strings.HasPrefix(s[i:], "/*"):
+			depth++
+			i += 2
+		default:
+			i++
+		}
+	}
+	return i
+}

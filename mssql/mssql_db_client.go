@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"sync"
 
 	"github.com/bunnier/sqlmer"
+	"github.com/bunnier/sqlmer/internal/sqlscan"
 
 	_ "github.com/denisenkom/go-mssqldb"
 )
@@ -114,57 +114,15 @@ func extendInParams(sqlText string, params map[string]any) (string, []any, error
 	var newParams []any = make([]any, 0, len(params))
 	var newSqlBuilder strings.Builder
 
-	inString := false                     // 用于判断当前字符是否在字符串中。
-	inName := false                       // 用于判断当前字符是否属于参数名的一部分。
-	paramNameBuilder := strings.Builder{} // 用于存储参数名。
-	lastIndex := len(sqlText) - 1         // range 返回字节偏移，参数名只含 ASCII 字符。
-	hasParam := map[string]struct{}{}     // 用于判断某个参数是否已经存在返回结果的参数列表中。
-
-	for i, r := range sqlText {
-		if r == '\'' {
-			inString = !inString
-			newSqlBuilder.WriteRune(r)
-			continue
+	hasParam := map[string]struct{}{}
+	last := 0
+	for start, end := range sqlscan.SQLServer.Parameters(sqlText) {
+		if sqlText[start:end] == "@@" {
+			continue // 保留 SQL Server 系统变量。
 		}
-
-		if inString {
-			newSqlBuilder.WriteRune(r)
-			continue
-		}
-
-		// 处理参数标识符。
-		if r == '@' {
-			// 处理转义的 @@ 情况。
-			if inName && i > 0 && sqlText[i-1] == '@' {
-				paramNameBuilder.WriteRune(r)
-				inName = false
-				continue
-			}
-
-			// 开始新的参数名
-			inName = true
-			paramNameBuilder.Reset()
-			continue
-		}
-
-		// 普通语句字符，直接入库即可。
-		if !inName {
-			newSqlBuilder.WriteRune(r)
-			continue
-		}
-
-		// 处理参数名称字符。
-		isLegalChar := isLegalParamNameCharter(r)
-		if isLegalChar {
-			paramNameBuilder.WriteRune(r)
-			if i < lastIndex {
-				continue
-			}
-		}
-
-		// 参数名称结束，处理参数。
-		inName = isLegalChar // 更新参数名状态。
-		paramName := paramNameBuilder.String()
+		newSqlBuilder.WriteString(sqlText[last:start])
+		last = end
+		paramName := sqlText[start+1 : end]
 		param := params[paramName]
 		paramValue := reflect.ValueOf(param)
 
@@ -204,34 +162,8 @@ func extendInParams(sqlText string, params map[string]any) (string, []any, error
 			}
 		}
 
-		// 更新参数状态并处理结束字符
 		hasParam[paramName] = struct{}{}
-
-		// 如果是参数名的下一个字符触发的参数处理逻辑，该字符需要入语句。
-		if !inName {
-			newSqlBuilder.WriteRune(r)
-		}
 	}
-
+	newSqlBuilder.WriteString(sqlText[last:])
 	return newSqlBuilder.String(), newParams, nil
-}
-
-// 用于初始化合法字符集合 map，用于快速筛选合法字符。
-var onceInitParamNameMap = sync.Once{}
-
-// 定义 mssql 参数名允许的字符。
-var legalParamNameCharactersMap map[rune]struct{}
-
-// 用于快速判断某个字符是否是占位符参数合法字符。
-func isLegalParamNameCharter(r rune) bool {
-	onceInitParamNameMap.Do(func() {
-		const legalParamNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-		legalParamNameCharactersMap = make(map[rune]struct{}, len(legalParamNameCharacters))
-		for _, r := range legalParamNameCharacters {
-			legalParamNameCharactersMap[r] = struct{}{}
-		}
-	})
-
-	_, ok := legalParamNameCharactersMap[r]
-	return ok
 }

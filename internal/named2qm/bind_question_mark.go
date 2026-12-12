@@ -8,17 +8,20 @@ import (
 	"strings"
 
 	"github.com/bunnier/sqlmer"
+	"github.com/bunnier/sqlmer/internal/sqlscan"
 )
 
 // 是 SQL 命名参数解析后的结果。
 type ParsedResult struct {
-	Sql   string   // 处理后的 SQL 语句。
-	Names []string // 原语句中用到的命名参数集合（没有去重逻辑，如果有同名参数，会有多项）。
+	Sql     string   // 处理后的 SQL 语句。
+	Names   []string // 原语句中用到的命名参数集合（没有去重逻辑，如果有同名参数，会有多项）。
+	offsets []int    // 与 Names 一一对应，只记录由命名参数生成的问号。
 }
 
 // QuestionMarkSqlBinder 是支持 ? 占位符驱动的命名参数绑定器。
 type QuestionMarkSqlBinder struct {
-	cache *twoGenCache
+	cache   *twoGenCache
+	dialect sqlscan.Dialect
 }
 
 // NewQuestionMarkSqlBinder 用于创建一个带有独立缓存的绑定器。
@@ -30,6 +33,26 @@ func NewQuestionMarkSqlBinder(cacheCapacity int) (*QuestionMarkSqlBinder, error)
 	return &QuestionMarkSqlBinder{
 		cache: newTwoGenCache(cacheCapacity),
 	}, nil
+}
+
+// NewMySQLBinder 使用独立缓存，避免同一条 SQL 在 MySQL 与 SQLite 中对注释的解析互相干扰。
+func NewMySQLBinder(cacheCapacity int) (*QuestionMarkSqlBinder, error) {
+	binder, err := NewQuestionMarkSqlBinder(cacheCapacity)
+	if err != nil {
+		return nil, err
+	}
+	binder.dialect = sqlscan.MySQL
+	return binder, nil
+}
+
+var mysqlBinder = &QuestionMarkSqlBinder{
+	cache:   newTwoGenCache(_DefaultCacheCapacity),
+	dialect: sqlscan.MySQL,
+}
+
+// BindMySQLArgs 使用 MySQL 的注释及引号规则绑定参数。
+func BindMySQLArgs(sqlText string, args ...any) (string, []any, error) {
+	return mysqlBinder.BindQuestionMarkArgs(sqlText, args...)
 }
 
 // defaultQuestionMarkBinder 是默认的包级绑定器。
@@ -51,62 +74,24 @@ func (binder *QuestionMarkSqlBinder) ParseNamedSqlToQuestionMark(sqlText string)
 		return cacheResult
 	}
 
-	names := make([]string, 0, 10) // 存放 SQL 中所有的参数名称。
-
-	fixedSqlTextBuilder := strings.Builder{}
-	paramNameBuilder := strings.Builder{}
-
-	inName := false   // 标示当前字符是否正处于参数名称之中。
-	inString := false // 标示当前字符是否正处于字符串之中。
-
-	lastIndex := len(sqlText) - 1 // range 返回字节偏移，参数名只含 ASCII 字符。
-
-	for i, currentRune := range sqlText {
-		switch {
-		// 遇到字符串开始/结束符号 ' 需要切换字符串状态。
-		case currentRune == '\'':
-			inString = !inString
-			fixedSqlTextBuilder.WriteRune(currentRune)
-
-		// 如果当前状态正处于字符串中，字符无须特殊处理。
-		case inString:
-			fixedSqlTextBuilder.WriteRune(currentRune)
-
-		// @ 符号标示参数名称部分开始。
-		case currentRune == '@':
-			// 连续 2 个 @ 可以用来转义，需要跳出参数名作用域。
-			if inName && i > 0 && sqlText[i-1] == '@' {
-				fixedSqlTextBuilder.WriteRune(currentRune)
-				inName = false
-				continue
-			}
-			inName = true
-			paramNameBuilder.Reset()
-
-		// 当前状态正处于参数名中，且当前字符合法，应作为参数名的一部分。
-		case inName && isLegalParamNameCharter(currentRune):
-			paramNameBuilder.WriteRune(currentRune)
-			if lastIndex == i { // 如果是最后一个字符，直接写入并结束。
-				fixedSqlTextBuilder.WriteString("?")
-				names = append(names, paramNameBuilder.String())
-			}
-
-		// 当前状态正处于参数名中，且当前字符不是合法参数字符，标示着参数名范围结束。
-		case inName && !isLegalParamNameCharter(currentRune):
-			inName = false
-			fixedSqlTextBuilder.WriteString("?")
-			fixedSqlTextBuilder.WriteRune(currentRune)
-			names = append(names, paramNameBuilder.String())
-
-		// 非上述情况即为普通 SQL 字符部分，无须特殊处理。
-		default:
-			fixedSqlTextBuilder.WriteRune(currentRune)
+	var parsedResult ParsedResult
+	var fixed strings.Builder
+	last := 0
+	for start, end := range binder.dialect.Parameters(sqlText) {
+		fixed.WriteString(sqlText[last:start])
+		last = end
+		if sqlText[start:end] == "@@" {
+			fixed.WriteByte('@')
+			continue
 		}
+		parsedResult.Names = append(parsedResult.Names, sqlText[start+1:end])
+		parsedResult.offsets = append(parsedResult.offsets, fixed.Len())
+		fixed.WriteByte('?')
 	}
-
-	parsedResult := ParsedResult{fixedSqlTextBuilder.String(), names}
+	fixed.WriteString(sqlText[last:])
+	parsedResult.Sql = fixed.String()
 	// 无命名参数的 SQL 通常是动态拼接的语句，跳过缓存以防止内存无限增长。
-	if len(names) > 0 {
+	if len(parsedResult.Names) > 0 {
 		binder.cache.store(sqlText, parsedResult)
 	}
 	return parsedResult
@@ -136,7 +121,7 @@ func (binder *QuestionMarkSqlBinder) BindQuestionMarkArgs(sqlText string, args .
 				return "", nil, fmt.Errorf("%w:\nlack of parameter\nsql = %s", sqlmer.ErrParseParamFailed, namedParsedResult.Sql)
 			}
 		}
-		namedParsedResult.Sql, resultArgs = extendInParams(namedParsedResult.Sql, resultArgs)
+		namedParsedResult.Sql, resultArgs = namedParsedResult.extendInParams(resultArgs)
 		return namedParsedResult.Sql, resultArgs, nil
 	}
 
@@ -164,66 +149,43 @@ func (binder *QuestionMarkSqlBinder) BindQuestionMarkArgs(sqlText string, args .
 		resultArgs = append(resultArgs, args[index])
 	}
 
-	namedParsedResult.Sql, resultArgs = extendInParams(namedParsedResult.Sql, resultArgs)
+	namedParsedResult.Sql, resultArgs = namedParsedResult.extendInParams(resultArgs)
 	return namedParsedResult.Sql, resultArgs, nil
 }
 
 // extendInParams 处理 SQL IN 子句的参数展开，将切片类型的参数展开为多个问号占位符。
-func extendInParams(sqlText string, params []any) (string, []any) {
-	newParams := make([]any, 0, len(params))
-	var newSqlBuilder strings.Builder
-
-	paramIndex := 0
-	inString := false
-	for _, r := range sqlText {
-		if r == '\'' {
-			inString = !inString
-			newSqlBuilder.WriteRune(r)
+func (parsed ParsedResult) extendInParams(params []any) (string, []any) {
+	// 复用解析阶段记录的位置，避免把注释或字符串里的 ? 当成参数。
+	var fixed strings.Builder
+	var expanded []any
+	last, copied := 0, 0
+	for i, param := range params {
+		value := reflect.ValueOf(param)
+		if (value.Kind() != reflect.Slice && value.Kind() != reflect.Array) || value.Type().ConvertibleTo(reflect.TypeOf([]byte{})) {
 			continue
 		}
 
-		if inString {
-			newSqlBuilder.WriteRune(r)
+		if expanded == nil {
+			expanded = make([]any, 0, len(params))
+		}
+		offset := parsed.offsets[i]
+		fixed.WriteString(parsed.Sql[last:offset])
+		last = offset + 1
+		expanded = append(expanded, params[copied:i]...)
+		copied = i + 1
+		if value.Len() == 0 {
+			fixed.WriteString("NULL")
 			continue
 		}
-
-		if r != '?' {
-			newSqlBuilder.WriteRune(r)
-			continue
-		}
-
-		if paramIndex >= len(params) { // 后面没参数了，无需判断了。
-			newSqlBuilder.WriteRune(r)
-			continue
-		}
-
-		param := params[paramIndex]
-		paramValue := reflect.ValueOf(param)
-		paramIndex++
-
-		// 处理切片类型。
-		// 排除 []byte，因为虽然 []byte 也是切片类型，但它是二进制数据，不应该被展开。
-		if (paramValue.Kind() == reflect.Slice || paramValue.Kind() == reflect.Array) && !paramValue.Type().ConvertibleTo(reflect.TypeOf([]byte{})) {
-			paramLen := paramValue.Len()
-			if paramLen == 0 {
-				// 空切片替换为 SQL 不可能条件。
-				newSqlBuilder.WriteString("NULL")
-				continue
-			}
-
-			// 生成占位符。
-			placeholders := strings.Repeat(",?", paramLen)
-			newSqlBuilder.WriteString(placeholders[1:])
-
-			// 展开参数。
-			for i := 0; i < paramLen; i++ {
-				newParams = append(newParams, paramValue.Index(i).Interface())
-			}
-		} else {
-			newSqlBuilder.WriteRune('?')
-			newParams = append(newParams, param)
+		fixed.WriteByte('?')
+		fixed.WriteString(strings.Repeat(",?", value.Len()-1))
+		for j := 0; j < value.Len(); j++ {
+			expanded = append(expanded, value.Index(j).Interface())
 		}
 	}
-
-	return newSqlBuilder.String(), newParams
+	if expanded == nil {
+		return parsed.Sql, params
+	}
+	fixed.WriteString(parsed.Sql[last:])
+	return fixed.String(), append(expanded, params[copied:]...)
 }

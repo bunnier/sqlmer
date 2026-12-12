@@ -8,7 +8,7 @@ import (
 // WithSqlParserCacheCapacity 用于为 MySQL 配置命名参数 SQL 解析缓存容量。
 func WithSqlParserCacheCapacity(cacheCapacity int) sqlmer.DbClientOption {
 	return func(config *sqlmer.DbClientConfig) error {
-		binder, err := named2qm.NewQuestionMarkSqlBinder(cacheCapacity)
+		binder, err := named2qm.NewMySQLBinder(cacheCapacity)
 		if err != nil {
 			return err
 		}

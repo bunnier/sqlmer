@@ -100,3 +100,11 @@ func Test_MySqlDbClient_internalDbClient_rows_error_wrapped_smoke(t *testing.T) 
 		t.Fatalf("Rows().Scan() error = %v, want ErrExecutingSql", err)
 	}
 }
+
+func TestMySQLExecutableCommentParameters(t *testing.T) {
+	db := getMysqlClientOrSkip(t)
+	got, hit, err := db.Scalar("SELECT 1 /*! + @p1 */ /* @ignored */", 4)
+	if err != nil || !hit || got != int64(5) {
+		t.Fatalf("Scalar() = (%v, %v, %v), want (5, true, nil)", got, hit, err)
+	}
+}

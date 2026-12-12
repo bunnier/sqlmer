@@ -23,3 +23,16 @@ func TestExecuteUTF8BeforeTrailingParameter(t *testing.T) {
 		t.Fatalf("rows = %#v, want %#v", rows, want)
 	}
 }
+
+func TestExecuteCommentDoesNotHideParameter(t *testing.T) {
+	db := newSqliteDbClientForAbstractDbTest(t)
+	err := db.SizedExecute(1, "-- don't overwrite other records\nUPDATE go_TypeTest SET nullTextTest=@note WHERE id=2",
+		map[string]any{"note": "fixed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, hit, err := db.Scalar("SELECT nullTextTest FROM go_TypeTest WHERE id=2")
+	if err != nil || !hit || value != "fixed" {
+		t.Fatalf("Scalar() = (%#v, %v, %v), want (fixed, true, nil)", value, hit, err)
+	}
+}
