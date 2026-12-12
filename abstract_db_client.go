@@ -16,6 +16,7 @@ var _ DbClient = (*AbstractDbClient)(nil)
 
 // AbstractDbClient 是一个 DbClient 的抽象实现。
 type AbstractDbClient struct {
+	scope  *transactionScope    // 非事务客户端为 nil。
 	config *DbClientConfig      // 存储数据库连接配置。
 	Db     *sqlen.DbEnhance     // 内部依赖的连接池。
 	Exer   sqlen.EnhancedDbExer // 获取方法实际使用的执行对象。

@@ -22,15 +22,15 @@ func (client *AbstractDbClient) CreateTransaction() (TransactionKeeper, error) {
 		return nil, err
 	}
 
+	exer := sqlen.NewTxEnhance(tx, client.Db)
 	txDbClient := &AbstractDbClient{
+		scope:  newTransactionScope(exer),
 		config: client.config,
-		Db:     client.Db,                         // Db 对象。
-		Exer:   sqlen.NewTxEnhance(tx, client.Db), // 新的 client 中的实际执行对象使用开启的事务。
+		Db:     client.Db, // Db 对象。
+		Exer:   exer,
 	}
 
-	return &abstractTransactionKeeper{
-		txDbClient, tx, false, 0,
-	}, nil
+	return &abstractTransactionKeeper{txDbClient}, nil
 }
 
 // Execute 用于执行非查询SQL语句，并返回所影响的行数。

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/bunnier/sqlmer"
+	"github.com/bunnier/sqlmer/internal/testenv"
 )
 
 func Test_MysqlTransaction(t *testing.T) {
@@ -32,6 +33,8 @@ func Test_MysqlTransaction(t *testing.T) {
 }
 
 func TransactionFuncTest(t *testing.T, dbClient sqlmer.DbClient) {
+	testenv.CheckNestedTransactions(t, dbClient)
+
 	// 测试事务回滚。
 	t.Run("rollback", func(t *testing.T) {
 		TransactionRollback(t, dbClient)

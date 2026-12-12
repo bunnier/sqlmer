@@ -14,6 +14,7 @@ type GetScanTypeFunc func(columnType *sql.ColumnType) reflect.Type
 // EnhanceRows 用于在 Enhanced 方法中替换元生的 sql.Rows。
 type EnhanceRows struct {
 	*sql.Rows
+	tx            *TxEnhance
 	getScanTypeFn GetScanTypeFunc // 用于获取用于 Scan 的数据类型。
 	unifyDataType UnifyDataTypeFn
 	wrapErr       ErrWrapper
@@ -146,5 +147,11 @@ func (r *EnhanceRows) Close() error {
 	if r.Rows == nil {
 		return nil
 	}
-	return r.wrap(r.Rows.Close())
+	err := r.Rows.Close()
+	if r.tx != nil {
+		r.tx.mu.Lock()
+		delete(r.tx.openRows, r.Rows)
+		r.tx.mu.Unlock()
+	}
+	return r.wrap(err)
 }

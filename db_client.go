@@ -235,15 +235,16 @@ type DbClient interface {
 	RowsContext(context context.Context, sqlText string, args ...any) (rows *sqlen.EnhanceRows, err error)
 }
 
-// TransactionKeeper 是一个定义数据库事务容器。
+// TransactionKeeper 表示一层事务。再次调用 CreateTransaction 将创建保存点。
+// 只有当前最内层可以执行 SQL、创建子事务或提交。切换层级时会关闭未读完的游标。
 type TransactionKeeper interface {
 	DbClient // DbClient 实现了数据库访问客户端的功能。
-	// Commit 用于提交事务。
+	// Commit 结束当前层，最外层提交后修改才会落库。
 	Commit() error
 
-	// Rollback 用于回滚事务。
+	// Rollback 撤销当前层及其子层的修改。
 	Rollback() error
 
-	// Close 用于优雅关闭事务，创建事务后可 defer 执行本方法。
+	// Close 回滚尚未结束的事务。可在创建后立即 defer，重复调用无副作用。
 	Close() error
 }
