@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/bunnier/sqlmer"
 
@@ -115,11 +114,11 @@ func extendInParams(sqlText string, params map[string]any) (string, []any, error
 	var newParams []any = make([]any, 0, len(params))
 	var newSqlBuilder strings.Builder
 
-	inString := false                                // 用于判断当前字符是否在字符串中。
-	inName := false                                  // 用于判断当前字符是否属于参数名的一部分。
-	paramNameBuilder := strings.Builder{}            // 用于存储参数名。
-	lastIndex := utf8.RuneCountInString(sqlText) - 1 // sql 语句 bytes 的最后一个索引位置。
-	hasParam := map[string]struct{}{}                // 用于判断某个参数是否已经存在返回结果的参数列表中。
+	inString := false                     // 用于判断当前字符是否在字符串中。
+	inName := false                       // 用于判断当前字符是否属于参数名的一部分。
+	paramNameBuilder := strings.Builder{} // 用于存储参数名。
+	lastIndex := len(sqlText) - 1         // range 返回字节偏移，参数名只含 ASCII 字符。
+	hasParam := map[string]struct{}{}     // 用于判断某个参数是否已经存在返回结果的参数列表中。
 
 	for i, r := range sqlText {
 		if r == '\'' {

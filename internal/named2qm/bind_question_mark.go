@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/bunnier/sqlmer"
 )
@@ -60,7 +59,7 @@ func (binder *QuestionMarkSqlBinder) ParseNamedSqlToQuestionMark(sqlText string)
 	inName := false   // 标示当前字符是否正处于参数名称之中。
 	inString := false // 标示当前字符是否正处于字符串之中。
 
-	lastIndex := utf8.RuneCountInString(sqlText) - 1 // SQL 语句的最后一个字符索引位置。
+	lastIndex := len(sqlText) - 1 // range 返回字节偏移，参数名只含 ASCII 字符。
 
 	for i, currentRune := range sqlText {
 		switch {

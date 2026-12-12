@@ -53,3 +53,14 @@ func Test_bindMsSqlArgs(t *testing.T) {
 		}
 	})
 }
+
+func TestBindMsSqlArgsUTF8BeforeTrailingParameter(t *testing.T) {
+	const query = "SELECT N'中文', @price"
+	got, args, err := bindArgs(query, map[string]any{"price": 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != query || !reflect.DeepEqual(args, []any{sql.Named("price", 42)}) {
+		t.Fatalf("bindArgs() = %q, %#v", got, args)
+	}
+}

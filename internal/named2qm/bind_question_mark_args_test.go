@@ -229,3 +229,13 @@ func Test_BindQuestionMarkArgs_complex_binding_with_array(t *testing.T) {
 		t.Errorf("got args = %v, want %v", gotArgs, wantParam)
 	}
 }
+
+func TestBindQuestionMarkArgsUTF8BeforeTrailingParameter(t *testing.T) {
+	query, args, err := BindQuestionMarkArgs("SELECT '中文', @p1", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "SELECT '中文', ?" || !reflect.DeepEqual(args, []any{42}) {
+		t.Fatalf("BindQuestionMarkArgs() = %q, %#v", query, args)
+	}
+}
