@@ -229,3 +229,65 @@ func Test_BindQuestionMarkArgs_complex_binding_with_array(t *testing.T) {
 		t.Errorf("got args = %v, want %v", gotArgs, wantParam)
 	}
 }
+
+func TestBindQuestionMarkArgsUTF8BeforeTrailingParameter(t *testing.T) {
+	query, args, err := BindQuestionMarkArgs("SELECT '中文', @p1", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "SELECT '中文', ?" || !reflect.DeepEqual(args, []any{42}) {
+		t.Fatalf("BindQuestionMarkArgs() = %q, %#v", query, args)
+	}
+}
+
+func TestBindQuestionMarkArgsComments(t *testing.T) {
+	for _, tc := range []struct {
+		sql, want string
+	}{
+		{"SELECT @p1/* @ignored */", "SELECT ?/* @ignored */"},
+		{"SELECT 1 --@ignored ' ?\r\nWHERE 1 IN (@p1)", "SELECT 1 --@ignored ' ?\r\nWHERE 1 IN (?)"},
+		{"SELECT 'it''s /*', \"--\", [@ignored], @p1 -- @x", "SELECT 'it''s /*', \"--\", [@ignored], ? -- @x"},
+	} {
+		got, args, err := BindQuestionMarkArgs(tc.sql, 42)
+		if err != nil || got != tc.want || !reflect.DeepEqual(args, []any{42}) {
+			t.Errorf("BindQuestionMarkArgs(%q) = %q, %#v, %v", tc.sql, got, args, err)
+		}
+	}
+}
+
+func TestBindQuestionMarkArgsCommentsBeforeSlice(t *testing.T) {
+	got, args, err := BindQuestionMarkArgs("SELECT /* ? */ 1 WHERE 1 IN (@ids)", map[string]any{"ids": []int{1, 2}})
+	if err != nil || got != "SELECT /* ? */ 1 WHERE 1 IN (?,?)" || !reflect.DeepEqual(args, []any{1, 2}) {
+		t.Fatalf("BindQuestionMarkArgs() = %q, %#v, %v", got, args, err)
+	}
+}
+
+func TestBindQuestionMarkArgsCommentAtSign(t *testing.T) {
+	const query = "SELECT 1 /* @ */"
+	got, args, err := BindQuestionMarkArgs(query)
+	if err != nil || got != query || len(args) != 0 {
+		t.Fatalf("BindQuestionMarkArgs() = %q, %#v, %v", got, args, err)
+	}
+}
+
+func TestCommentDialectCache(t *testing.T) {
+	const query = "SELECT @p1--2 + @p2"
+	custom, err := NewMySQLBinder(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		binder *QuestionMarkSqlBinder
+		want   string
+		args   []any
+	}{
+		{defaultQuestionMarkBinder, "SELECT ?--2 + @p2", []any{1}},
+		{mysqlBinder, "SELECT ?--2 + ?", []any{1, 2}},
+		{custom, "SELECT ?--2 + ?", []any{1, 2}},
+	} {
+		got, args, err := tc.binder.BindQuestionMarkArgs(query, 1, 2)
+		if err != nil || got != tc.want || !reflect.DeepEqual(args, tc.args) {
+			t.Errorf("BindQuestionMarkArgs() = %q, %#v, %v, want %q, %#v", got, args, err, tc.want, tc.args)
+		}
+	}
+}

@@ -1,67 +1,161 @@
 package sqlmer
 
 import (
-	"database/sql"
+	"errors"
 	"fmt"
+	"sync"
+
+	"github.com/bunnier/sqlmer/sqlen"
 )
 
-var _ DbClient = (*abstractTransactionKeeper)(nil)
 var _ TransactionKeeper = (*abstractTransactionKeeper)(nil)
 
-// abstractTransactionKeeper 是通过 TransactionKeeper 结构。
 type abstractTransactionKeeper struct {
 	*AbstractDbClient
-	Tx *sql.Tx
-
-	// 当前事务是否已经完结，若完结则不允许再执行数据库操作。
-	transactionCompleted bool
-
-	// 事务的嵌套层级。TransactionKeeper 接口内嵌了 DbClient，也具有 CreateTransaction 方法。
-	// 刚创建的事务嵌套层级为 0，事务内再次创建事务时 +1，并返回（复用）当前实例。
-	embeddedLevel int
 }
 
-// Commit 用于提交事务。
-func (transKeeper *abstractTransactionKeeper) Commit() error {
-	if transKeeper.embeddedLevel > 0 {
-		// 说明是嵌套事务，直接返回交给上层提交。
+// 同一事务的各层共享连接。切换保存点时，不能有其他层同时发送 SQL。
+type transactionState struct {
+	mu     sync.RWMutex
+	tx     *sqlen.TxEnhance
+	active *transactionScope
+	nextID uint64
+}
+
+// 每次创建嵌套事务都返回独立的作用域，已结束的句柄不能继续使用父事务。
+type transactionScope struct {
+	*transactionState
+	parent    *transactionScope
+	savepoint string
+	done      bool
+}
+
+func newTransactionScope(tx *sqlen.TxEnhance) *transactionScope {
+	root := &transactionScope{transactionState: &transactionState{tx: tx}}
+	root.active = root
+	return root
+}
+
+// 调用方持有 mu 的读锁或写锁。
+func (s *transactionScope) checkActive() error {
+	if s.done {
+		return fmt.Errorf("%w: transaction has already completed", ErrTran)
+	}
+	if s.active != s {
+		return fmt.Errorf("%w: nested transaction is still active", ErrTran)
+	}
+	return nil
+}
+
+// 保存点命令在原始事务上执行，驱动无需提供受影响的行数。
+func (t *abstractTransactionKeeper) execSavepoint(command, name string) error {
+	ctx, cancel := t.getExecTimeoutContext()
+	defer cancel()
+	if _, err := t.scope.tx.ExecContext(ctx, command+" "+name); err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrTran, command, err)
+	}
+	return nil
+}
+
+func (t *abstractTransactionKeeper) CreateTransaction() (TransactionKeeper, error) {
+	s := t.scope
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkActive(); err != nil {
+		return nil, err
+	}
+
+	if err := s.tx.CloseRows(); err != nil {
+		return nil, fmt.Errorf("%w: close rows before savepoint: %w", ErrTran, err)
+	}
+	s.nextID++
+	name := fmt.Sprintf("sqlmer_%d", s.nextID)
+	command := "SAVEPOINT"
+	if t.config.Driver == "sqlserver" {
+		command = "SAVE TRANSACTION"
+	}
+	if err := t.execSavepoint(command, name); err != nil {
+		return nil, err
+	}
+
+	child := *t.AbstractDbClient
+	child.scope = &transactionScope{transactionState: s.transactionState, parent: s, savepoint: name}
+	s.active = child.scope
+	return &abstractTransactionKeeper{&child}, nil
+}
+
+// Commit 结束当前层，只有最外层真正提交数据库事务。
+func (t *abstractTransactionKeeper) Commit() error {
+	s := t.scope
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkActive(); err != nil {
+		return err
+	}
+	if err := s.tx.CloseRows(); err != nil {
+		return fmt.Errorf("%w: close rows before commit: %w", ErrTran, err)
+	}
+	if s.parent == nil {
+		s.done = true
+		return s.tx.Commit()
+	}
+
+	// SQL Server 没有释放保存点的命令，保存点随外层事务结束而清理。
+	if t.config.Driver != "sqlserver" {
+		if err := t.execSavepoint("RELEASE SAVEPOINT", s.savepoint); err != nil {
+			return err
+		}
+	}
+	s.done = true
+	s.active = s.parent
+	return nil
+}
+
+func (t *abstractTransactionKeeper) Rollback() error {
+	s := t.scope
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done {
+		return fmt.Errorf("%w: transaction has already completed", ErrTran)
+	}
+	return t.rollback()
+}
+
+// Close 对已结束的句柄无操作，未提交的层自动回滚。
+func (t *abstractTransactionKeeper) Close() error {
+	s := t.scope
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done {
 		return nil
 	}
-
-	if transKeeper.transactionCompleted {
-		return fmt.Errorf("%w: trans has already completed", ErrTran)
-	}
-
-	transKeeper.transactionCompleted = true
-	return transKeeper.Tx.Commit()
+	return t.rollback()
 }
 
-// Rollback 用于回滚事务。
-func (transKeeper *abstractTransactionKeeper) Rollback() error {
-	if transKeeper.embeddedLevel > 0 {
-		// 说明是嵌套事务，直接返回交给上层回滚。
-		return nil
+// rollback 在持有写锁时回滚当前层及其尚未关闭的子层。
+func (t *abstractTransactionKeeper) rollback() error {
+	s := t.scope
+	closeErr := s.tx.CloseRows()
+	if s.parent != nil {
+		if t.config.Driver == "sqlserver" {
+			if err := t.execSavepoint("ROLLBACK TRANSACTION", s.savepoint); err != nil {
+				return errors.Join(err, closeErr)
+			}
+		} else {
+			if err := t.execSavepoint("ROLLBACK TO SAVEPOINT", s.savepoint); err != nil {
+				return errors.Join(err, closeErr)
+			}
+			if err := t.execSavepoint("RELEASE SAVEPOINT", s.savepoint); err != nil {
+				return errors.Join(err, closeErr)
+			}
+		}
 	}
-
-	if transKeeper.transactionCompleted {
-		return fmt.Errorf("%w: trans has already completed", ErrTran)
+	for s.active != s.parent {
+		s.active.done = true
+		s.active = s.active.parent
 	}
-
-	transKeeper.transactionCompleted = true
-	return transKeeper.Tx.Rollback()
-}
-
-// Close 用于优雅关闭事务，创建事务后务必执行本方法或 MustClose 方法。
-func (transKeeper *abstractTransactionKeeper) Close() error {
-	transKeeper.embeddedLevel--
-	if transKeeper.embeddedLevel != -1 || transKeeper.transactionCompleted {
-		return nil
+	if s.parent == nil {
+		return errors.Join(s.tx.Rollback(), closeErr)
 	}
-	return transKeeper.Rollback()
-}
-
-// CreateTransaction 用于开始一个事务。
-func (transKeeper *abstractTransactionKeeper) CreateTransaction() (TransactionKeeper, error) {
-	transKeeper.embeddedLevel++
-	return transKeeper, nil
+	return closeErr
 }

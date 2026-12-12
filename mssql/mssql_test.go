@@ -53,3 +53,23 @@ func Test_bindMsSqlArgs(t *testing.T) {
 		}
 	})
 }
+
+func TestBindMsSqlArgsUTF8BeforeTrailingParameter(t *testing.T) {
+	const query = "SELECT N'中文', @price"
+	got, args, err := bindArgs(query, map[string]any{"price": 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != query || !reflect.DeepEqual(args, []any{sql.Named("price", 42)}) {
+		t.Fatalf("bindArgs() = %q, %#v", got, args)
+	}
+}
+
+func TestBindMsSqlArgsComments(t *testing.T) {
+	const prefix = "SELECT [--], '/*' FROM #tmp /* outer /* inner */ @x */ -- don't bind @y\r\nWHERE id IN ("
+	got, args, err := bindArgs(prefix+"@ids)/* @unused */", map[string]any{"ids": []int{1, 2}})
+	want := []any{sql.Named("ids_0", 1), sql.Named("ids_1", 2)}
+	if err != nil || got != prefix+"@ids_0,@ids_1)/* @unused */" || !reflect.DeepEqual(args, want) {
+		t.Fatalf("bindArgs() = %q, %#v, %v", got, args, err)
+	}
+}

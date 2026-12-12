@@ -14,6 +14,13 @@ func (client *AbstractDbClient) bindAndExecContext(ctx context.Context, rawSql s
 		return nil, "", nil, err
 	}
 
+	if s := client.scope; s != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := s.checkActive(); err != nil {
+			return nil, "", nil, err
+		}
+	}
 	result, err := client.Exer.ExecContext(ctx, fixedSql, fixedArgs...)
 	if err != nil {
 		return nil, "", nil, getExecutingSqlError(err, rawSql, fixedSql, fixedArgs)
@@ -29,6 +36,13 @@ func (client *AbstractDbClient) bindAndQueryRowsContext(ctx context.Context, raw
 		return nil, "", nil, err
 	}
 
+	if s := client.scope; s != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := s.checkActive(); err != nil {
+			return nil, "", nil, err
+		}
+	}
 	rows, err := client.Exer.EnhancedQueryContext(ctx, fixedSql, fixedArgs...)
 	if err != nil {
 		return nil, "", nil, getExecutingSqlError(err, rawSql, fixedSql, fixedArgs)
@@ -44,6 +58,13 @@ func (client *AbstractDbClient) bindAndQueryRowContext(ctx context.Context, rawS
 		return nil, "", nil, err
 	}
 
+	if s := client.scope; s != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if err := s.checkActive(); err != nil {
+			return nil, "", nil, err
+		}
+	}
 	row := client.Exer.EnhancedQueryRowContext(ctx, fixedSql, fixedArgs...)
 	return row, fixedSql, fixedArgs, nil
 }
