@@ -12,6 +12,7 @@ import (
 	"github.com/bunnier/sqlmer"
 	"github.com/bunnier/sqlmer/internal/testenv"
 	"github.com/bunnier/sqlmer/sqlite"
+	"github.com/ncruces/go-sqlite3"
 )
 
 func newSqliteDbClientForAbstractDbTest(t *testing.T) sqlmer.DbClient {
@@ -193,6 +194,35 @@ func Test_AbstractDbClient_Get(t *testing.T) {
 	}
 	if emptyRow != nil {
 		t.Fatalf("Get() = %v, want nil", emptyRow)
+	}
+}
+
+func Test_AbstractDbClient_Get_returns_close_error(t *testing.T) {
+	dbClient, err := sqlite.NewSqliteDbClient(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dbClient.Db.Close()
+	dbClient.Db.SetMaxOpenConns(1)
+
+	if _, err := dbClient.Execute("PRAGMA foreign_keys=ON"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbClient.Execute(`CREATE TABLE nodes (
+		id INTEGER PRIMARY KEY,
+		parent_id INTEGER REFERENCES nodes(id) DEFERRABLE INITIALLY DEFERRED
+	)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// RETURNING 先返回一行，关闭游标时才会检查延迟外键约束。
+	row, err := dbClient.Get("INSERT INTO nodes(id, parent_id) VALUES (1, 2) RETURNING id")
+	if row != nil || !errors.Is(err, sqlmer.ErrExecutingSql) || !errors.Is(err, sqlite3.CONSTRAINT_FOREIGNKEY) {
+		t.Errorf("Get() = (%v, %v), want nil row and wrapped foreign key error", row, err)
+	}
+	count, hit, err := dbClient.Scalar("SELECT COUNT(*) FROM nodes")
+	if err != nil || !hit || count != int64(0) {
+		t.Fatalf("row count = (%v, %v, %v), want (0, true, nil)", count, hit, err)
 	}
 }
 

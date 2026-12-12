@@ -271,22 +271,19 @@ func (client *AbstractDbClient) Get(sqlText string, args ...any) (map[string]any
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *AbstractDbClient) GetContext(ctx context.Context, sqlText string, args ...any) (map[string]any, error) {
-	rows, _, _, err := client.bindAndQueryRowsContext(ctx, sqlText, args...)
+	row, err := client.RowContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	// 这个地方不直接 EnhancedQueryRowContext.MapScan 主要是可以在没有行时候省略一次 make map。
-	if !rows.Next() {
-		if rows.Err() != nil {
-			return nil, rows.Err()
-		} else {
-			return nil, rows.Close()
-		}
+	result, err := row.MapScan()
+	if err == sql.ErrNoRows {
+		return nil, nil
 	}
-
-	return rows.MapScan()
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // SliceGet 用于获取查询结果的所有行。
