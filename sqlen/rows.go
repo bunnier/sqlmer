@@ -24,7 +24,8 @@ type EnhanceRows struct {
 	nextMu        sync.Mutex // 事务切换时保存 Err 不能与最后一次 Next 并发。
 	errAtClose    *error
 
-	columnMetaSlice []*columnMeta // 用于对列的元数据做缓存。
+	columnMetaSlice []columnMeta // 用于对列的元数据做缓存。
+	scanDest        []any        // 当前结果集复用的 Scan 参数，不返回给调用方。
 
 	err error // 仅缓存 Rows.Err() 返回的迭代错误包装。
 }
@@ -61,9 +62,10 @@ func (rs *EnhanceRows) initColumns() error {
 	if colTypes, err := rs.ColumnTypes(); err != nil {
 		return err
 	} else {
-		rs.columnMetaSlice = make([]*columnMeta, 0, len(colTypes))
-		for _, cType := range colTypes {
-			rs.columnMetaSlice = append(rs.columnMetaSlice, &columnMeta{cType, nil})
+		rs.columnMetaSlice = make([]columnMeta, len(colTypes))
+		rs.scanDest = make([]any, len(colTypes))
+		for i, cType := range colTypes {
+			rs.columnMetaSlice[i] = columnMeta{cType, unifyScanType(rs.getScanTypeFn(cType), cType)}
 		}
 	}
 	return nil
@@ -93,28 +95,25 @@ func (rs *EnhanceRows) SliceScan() ([]any, error) {
 		return nil, rs.wrap(err)
 	}
 
-	// 用来存放 Scan 后返回的数据，db 库要求和查询的列完全一致，所以需要判断 columns 长度。
+	// 每行独立持有返回值，复用参数切片时不能继续引用前一行或扫描失败的临时值。
 	dest := make([]any, len(rs.columnMetaSlice))
-	destRefVal := make([]reflect.Value, len(rs.columnMetaSlice))
-
-	for i, colMeta := range rs.columnMetaSlice {
-		if colMeta.scanType == nil {
-			// 第一次查询，需要获取 scan 的类型，获取后缓存到列元数据里。
-			colMeta.scanType = unifyScanType(rs.getScanTypeFn(colMeta.colType), colMeta.colType)
+	defer clear(rs.scanDest)
+	for i, col := range rs.columnMetaSlice {
+		if col.scanType == reflect.TypeFor[any]() {
+			rs.scanDest[i] = &dest[i]
+		} else {
+			// 自定义 Scanner 可能复用内部缓冲区，仍然为每行创建独立目标。
+			rs.scanDest[i] = reflect.New(col.scanType).Interface()
 		}
-
-		refVal := reflect.New(colMeta.scanType) // 使用数据库驱动标记的类型来接收数据。
-		dest[i] = refVal.Interface()            // 注意，这里传入的是指定值的指针。
-		destRefVal[i] = refVal                  // 保存这个 Reflect.value 在后面用于解引用。
 	}
-
-	if err := rs.Scan(dest...); err != nil {
+	if err := rs.Scan(rs.scanDest...); err != nil {
 		return nil, err
 	}
 
-	for i := 0; i < len(rs.columnMetaSlice); i++ {
-		// 之前为了能让 Scan 修改数据，保存的是指针，而返回上层时候只需要实际数据，因此进行解引用。
-		dest[i] = destRefVal[i].Elem().Interface()
+	for i, col := range rs.columnMetaSlice {
+		if col.scanType != reflect.TypeFor[any]() {
+			dest[i] = reflect.ValueOf(rs.scanDest[i]).Elem().Interface()
+		}
 
 		// 注意：根据 sql.RawBytes 类型的定义，database/sql 的有效性仅在下一次 Scan 或 Close 之前。
 		// 如果将该 sql.RawBytes 直接向上层暴露，会因为之后被覆写，导致数据损坏。
@@ -129,9 +128,9 @@ func (rs *EnhanceRows) SliceScan() ([]any, error) {
 			}
 		}
 
-		extractNullableColumnValue(rs.columnMetaSlice[i].colType, &dest[i]) // 进行统一的空值处理逻辑。
+		extractNullableColumnValue(col.colType, &dest[i]) // 进行统一的空值处理逻辑。
 		if dest[i] != nil {
-			rs.unifyDataType(rs.columnMetaSlice[i].colType, &dest[i]) // 进行数据库定制的类型处理。
+			rs.unifyDataType(col.colType, &dest[i]) // 进行数据库定制的类型处理。
 		}
 	}
 
@@ -199,6 +198,7 @@ func (r *EnhanceRows) NextResultSet() bool {
 		return false
 	}
 	r.columnMetaSlice = nil
+	r.scanDest = nil
 	return true
 }
 
