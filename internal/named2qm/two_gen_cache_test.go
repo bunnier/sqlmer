@@ -1,6 +1,8 @@
 package named2qm
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -103,5 +105,35 @@ func Test_QuestionMarkBinder_has_independent_cache(t *testing.T) {
 	_, ok = binder2.cache.load(sqlText)
 	if ok {
 		t.Fatal("expected binder2 cache miss, got hit")
+	}
+}
+
+func TestLongSQLBypassesCache(t *testing.T) {
+	binder, err := NewQuestionMarkSqlBinder(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := "SELECT @p1 /*" + strings.Repeat("x", 32<<10) + "*/"
+	got, args, err := binder.BindQuestionMarkArgs(query, 7)
+	if err != nil || !strings.HasPrefix(got, "SELECT ? /*") || len(args) != 1 || args[0] != 7 {
+		t.Fatalf("binding failed: %#v %v", args, err)
+	}
+	if _, ok := binder.cache.load(query); ok {
+		t.Fatal("long SQL retained in cache")
+	}
+}
+
+func TestCacheRotatesByBytes(t *testing.T) {
+	c := newTwoGenCache(1024)
+	prefix := strings.Repeat("x", 10<<10)
+	for i := range 512 {
+		key := prefix + strconv.Itoa(i)
+		c.store(key, ParsedResult{Sql: key})
+	}
+	if len(c.cold) == 0 || len(c.hot)+len(c.cold) >= 512 {
+		t.Fatalf("cache did not evict by bytes: hot=%d cold=%d", len(c.hot), len(c.cold))
+	}
+	if _, ok := c.load(prefix + "511"); !ok {
+		t.Fatal("newest SQL not retained")
 	}
 }

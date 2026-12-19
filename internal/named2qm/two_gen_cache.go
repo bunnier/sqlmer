@@ -4,18 +4,20 @@ import (
 	"sync"
 )
 
-// 是双代缓存每代的最大条目数，内存上限为 2 倍该值。
-const _DefaultCacheCapacity = 4096
+const (
+	_DefaultCacheCapacity = 4096
+	maxCachedSQLBytes     = 16 << 10
+	maxGenerationBytes    = 4 << 20
+)
 
-//	一个基于双代淘汰策略的有界缓存。
-//
-// 当 hot 代条目数达到容量上限时，将 hot 降级为 cold，并创建新的 hot 代。
-// 最大内存占用为 2 * capacity 条目。
+// 双代缓存同时限制条目数和每代 SQL 文本的总字节数。
+// 文本预算包含原始和改写后的 SQL，不包含 Go 容器及参数元数据。
 type twoGenCache struct {
 	mu       sync.RWMutex
 	hot      map[string]ParsedResult // 当前活跃代。
 	cold     map[string]ParsedResult // 上一代（待淘汰）。
 	capacity int
+	hotBytes int
 }
 
 func newTwoGenCache(capacity int) *twoGenCache {
@@ -45,14 +47,24 @@ func (c *twoGenCache) load(key string) (ParsedResult, bool) {
 
 // store 将条目写入 hot 代。hot 满时触发轮转：cold = hot，hot = 新空 map。
 func (c *twoGenCache) store(key string, value ParsedResult) {
+	if len(key) > maxCachedSQLBytes {
+		return
+	}
+	size := len(key) + len(value.Sql)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if len(c.hot) >= c.capacity {
+	// 并发解析和冷缓存提升可能重复提交相同 SQL。
+	if _, ok := c.hot[key]; ok {
+		return
+	}
+	if len(c.hot) >= c.capacity || c.hotBytes+size > maxGenerationBytes {
 		c.cold = c.hot
 		c.hot = make(map[string]ParsedResult, c.capacity)
+		c.hotBytes = 0
 	}
 	c.hot[key] = value
+	c.hotBytes += size
 }
 
 // parsedSqlCache 是 ParseNamedSql 使用的包级共享缓存实例。
