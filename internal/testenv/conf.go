@@ -28,6 +28,7 @@ const (
 
 type Conf struct {
 	Mysql     string
+	WrapMysql string
 	SqlServer string
 	Sqlite    string
 }
@@ -52,6 +53,7 @@ func TryInitConfig(path string) {
 
 	var conf struct {
 		Mysql     string `json:"mysql"`
+		WrapMysql string `json:"wrap_mysql"`
 		SqlServer string `json:"sqlserver"`
 		Sqlite    string `json:"sqlite"`
 	}
@@ -62,6 +64,7 @@ func TryInitConfig(path string) {
 	}
 
 	TestConf.Mysql = conf.Mysql
+	TestConf.WrapMysql = conf.WrapMysql
 	TestConf.SqlServer = conf.SqlServer
 	if conf.Sqlite != "" {
 		TestConf.Sqlite = conf.Sqlite

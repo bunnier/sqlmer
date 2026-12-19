@@ -15,6 +15,9 @@ import (
 
 func init() {
 	testenv.TryInitConfig("..")
+	if testenv.TestConf.WrapMysql != "" {
+		testenv.TestConf.Mysql = testenv.TestConf.WrapMysql
+	}
 }
 
 func newWrapMysqlClient(t *testing.T) (sqlmer.DbClient, error) {

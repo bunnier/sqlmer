@@ -422,14 +422,14 @@ func decoratedDemo() {
 
 向 `main` 推送代码，或创建、重新打开和更新任意目标分支的 PR 时，GitHub Actions 会构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
 
-在本地运行同一套回归测试时，先按以下步骤配置数据库，准备好测试表后执行 `SQLMER_REQUIRE_TEST_DB=1 go test -race -count=1 -p 1 ./...`。`mysql` 和 `wrap` 共用测试表，按包串行执行可避免它们同时修改同一批记录。
+GitHub Actions 为 `mysql` 和 `wrap` 分别准备独立的测试库，使用 `SQLMER_REQUIRE_TEST_DB=1 go test -race -count=1 ./...` 并行运行。在本地配置可选的 `wrap_mysql` 时，请指定与 `mysql` 不同的测试库。省略该配置时两个包共用测试表，需使用 `go test -race -count=1 -p 1 ./...` 串行运行。SQLite 使用临时目录并自动清理。
 
 1. 默认的数据库连接字符串定义在 `internal/testenv/conf.go` 里，默认使用本机的测试库。当需要自定义测试库连接字符串时，可在项目的根（和当前 README 同级）下新建 `.db.json`，当此文件存在时，会自动加载此文件。文件格式为：
 
 		{
 			"mysql": "testuser:testuser@tcp(127.0.0.1:3306)/test",
-			"sqlserver": "server=127.0.0.1; database=test; user id=testuser;password=testuser;",
-			"sqlite": "test.db"
+			"wrap_mysql": "testuser:testuser@tcp(127.0.0.1:3306)/wraptest",
+			"sqlserver": "server=127.0.0.1; database=test; user id=testuser;password=testuser;"
 		}
 
 2. 如果第 1 步配置的连接字符串有 DDL 权限，可通过调用 `go run ./internal/testcmd/main.go -a PREPARE` 来同时准备 MySQL / SQL Server 环境，如果没有 DDL 权限可自行直接执行 `internal/testenv/*_prepare.sql` 准备环境；

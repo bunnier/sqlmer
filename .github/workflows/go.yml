@@ -18,7 +18,8 @@ jobs:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_ROOT_PASSWORD: sqlmer_ci_root
+          MYSQL_ROOT_HOST: localhost
           MYSQL_DATABASE: test
           MYSQL_USER: testuser
           MYSQL_PASSWORD: testuser
@@ -50,10 +51,17 @@ jobs:
           go vet ./...
 
       - name: Prepare test databases
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
+          docker exec -i "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE wraptest;
+          GRANT ALL ON wraptest.* TO 'testuser'@'%';
+          SQL
           cat > .db.json <<'JSON'
           {
             "mysql": "testuser:testuser@tcp(127.0.0.1:13306)/test",
+            "wrap_mysql": "testuser:testuser@tcp(127.0.0.1:13306)/wraptest",
             "sqlserver": "server=127.0.0.1;port=11433;database=tempdb;user id=sa;password=Sqlmer_Test_2022"
           }
           JSON
@@ -62,5 +70,4 @@ jobs:
       - name: Run regression tests
         env:
           SQLMER_REQUIRE_TEST_DB: "1"
-        # mysql and wrap modify the same transaction fixtures.
-        run: go test -race -count=1 -p 1 ./...
+        run: go test -race -count=1 ./...

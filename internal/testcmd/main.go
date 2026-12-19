@@ -28,78 +28,39 @@ func main() {
 	switch action {
 	// 准备测试表。
 	case "PREPARE":
-		Prepare()
+		runSchemas(testenv.CreateMysqlSchema, testenv.CreateMssqlSchema)
 
 	// 销毁测试表。
 	case "CLEAN":
-		Clean()
+		runSchemas(testenv.DropMysqlSchema, testenv.DropMssqlSchema)
 
 	default:
 		log.Fatal("undefined action:" + action)
 	}
 }
 
-func Prepare() {
-	var errgroup errgroup.Group
+// mysql 和 wrap 可以分别使用独立的测试库，旧配置仍只初始化一次。
+func runSchemas(mysqlAction, mssqlAction func(*sql.DB) error) {
+	var group errgroup.Group
+	run := func(driver, dsn string, action func(*sql.DB) error) {
+		group.Go(func() error {
+			db, err := sql.Open(driver, dsn)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			return action(db)
+		})
+	}
 
-	// 初始化SqlServer测试表。
-	errgroup.Go(func() error {
-		db, err := getDb(mssql.DriverName, testenv.TestConf.SqlServer)
-		if err != nil {
-			return err
-		}
-		return testenv.CreateMssqlSchema(db)
-	})
-
-	// 初始化 MySql 测试表。
-	errgroup.Go(func() error {
-		db, err := getDb(mysql.DriverName, testenv.TestConf.Mysql)
-		if err != nil {
-			return err
-		}
-		return testenv.CreateMysqlSchema(db)
-	})
-
-	if err := errgroup.Wait(); err != nil {
+	conf := testenv.TestConf
+	run(mssql.DriverName, conf.SqlServer, mssqlAction)
+	run(mysql.DriverName, conf.Mysql, mysqlAction)
+	if conf.WrapMysql != "" && conf.WrapMysql != conf.Mysql {
+		run(mysql.DriverName, conf.WrapMysql, mysqlAction)
+	}
+	if err := group.Wait(); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Prepared.")
-}
-
-func Clean() {
-	var errgroup errgroup.Group
-
-	// 销毁 SqlServer 测试表。
-	errgroup.Go(func() error {
-		db, err := getDb(mssql.DriverName, testenv.TestConf.SqlServer)
-		if err != nil {
-			return err
-		}
-		return testenv.DropMssqlSchema(db)
-	})
-
-	// 销毁 MySql 测试表。
-	errgroup.Go(func() error {
-		db, err := getDb(mysql.DriverName, testenv.TestConf.Mysql)
-		if err != nil {
-			return err
-		}
-		return testenv.DropMysqlSchema(db)
-	})
-
-	if err := errgroup.Wait(); err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("Cleaned.")
-}
-
-func getDb(driver string, Dsn string) (*sql.DB, error) {
-	db, err := sql.Open(driver, Dsn)
-	if err != nil {
-		return nil, err
-	}
-	if err = db.Ping(); err != nil {
-		return nil, err
-	}
-	return db, err
+	fmt.Println(action, "completed.")
 }
