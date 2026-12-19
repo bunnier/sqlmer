@@ -123,7 +123,10 @@ func extendInParams(sqlText string, params map[string]any) (string, []any, error
 		newSqlBuilder.WriteString(sqlText[last:start])
 		last = end
 		paramName := sqlText[start+1 : end]
-		param := params[paramName]
+		param, ok := params[paramName]
+		if !ok {
+			return "", nil, fmt.Errorf("%w: missing @%s", sqlmer.ErrParseParamFailed, paramName)
+		}
 		paramValue := reflect.ValueOf(param)
 
 		// 处理需要展开的参数。

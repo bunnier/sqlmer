@@ -93,3 +93,14 @@ func TestBindMsSqlEmptySlice(t *testing.T) {
 		t.Fatalf("%q %#v %v", sqlText, args, err)
 	}
 }
+
+func TestBindMsSqlMissingNamedArgument(t *testing.T) {
+	query := "UPDATE t SET n=@note WHERE id=@id"
+	if _, _, err := bindArgs(query, map[string]any{"id": 1}); !errors.Is(err, sqlmer.ErrParseParamFailed) {
+		t.Fatalf("missing key: %v", err)
+	}
+	got, args, err := bindArgs(query, map[string]any{"id": 1, "note": nil})
+	if err != nil || got != query || !reflect.DeepEqual(args, []any{sql.Named("note", nil), sql.Named("id", 1)}) {
+		t.Fatalf("explicit NULL: %q %#v %v", got, args, err)
+	}
+}
