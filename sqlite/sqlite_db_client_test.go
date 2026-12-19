@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,30 +15,24 @@ import (
 	"github.com/bunnier/sqlmer/sqlite"
 )
 
-func init() {
-	testenv.TryInitConfig("..")
-}
-
 func TestMain(m *testing.M) {
-	// 删除旧的数据库文件。
-	os.Remove("test.db")
-
-	// 创建数据库和 Schema。
-	db, err := sql.Open("sqlite3", "test.db")
+	dir, err := os.MkdirTemp("", "sqlmer-sqlite-*")
 	if err != nil {
 		panic(err)
 	}
+	defer os.RemoveAll(dir)
+	testenv.TestConf.Sqlite = filepath.Join(dir, "test.db")
 
+	db, err := sql.Open(sqlite.DriverName, testenv.TestConf.Sqlite)
+	if err != nil {
+		panic(err)
+	}
+	defer db.Close()
 	if err := testenv.CreateSqliteSchema(db); err != nil {
 		panic(err)
 	}
-	db.Close()
 
-	code := m.Run()
-
-	// 清理。
-	os.Remove("test.db")
-	os.Exit(code)
+	m.Run()
 }
 
 func Test_NewSqliteDbClient(t *testing.T) {
@@ -50,7 +45,7 @@ func Test_NewSqliteDbClient(t *testing.T) {
 		t.Errorf("sqliteDbClient.Dsn() connString = %v, want contains  %v", dbClient.Dsn(), testenv.TestConf.Sqlite)
 	}
 
-	_, err = sqlite.NewSqliteDbClient("test.db",
+	_, err = sqlite.NewSqliteDbClient(testenv.TestConf.Sqlite,
 		sqlmer.WithConnTimeout(testenv.DefaultTimeout),
 		sqlmer.WithExecTimeout(testenv.DefaultTimeout),
 		sqlmer.WithPingCheck(true))
@@ -60,7 +55,7 @@ func Test_NewSqliteDbClient(t *testing.T) {
 }
 
 func Test_NewSqliteDbClient_with_sql_parser_cache_capacity(t *testing.T) {
-	dbClient, err := sqlite.NewSqliteDbClient("test.db",
+	dbClient, err := sqlite.NewSqliteDbClient(testenv.TestConf.Sqlite,
 		sqlmer.WithConnTimeout(testenv.DefaultTimeout),
 		sqlmer.WithExecTimeout(testenv.DefaultTimeout),
 		sqlite.WithSqlParserCacheCapacity(8))
@@ -79,7 +74,7 @@ func Test_NewSqliteDbClient_with_sql_parser_cache_capacity(t *testing.T) {
 }
 
 func Test_WithSqlParserCacheCapacity_invalid_capacity(t *testing.T) {
-	_, err := sqlite.NewSqliteDbClient("test.db", sqlite.WithSqlParserCacheCapacity(0))
+	_, err := sqlite.NewSqliteDbClient(testenv.TestConf.Sqlite, sqlite.WithSqlParserCacheCapacity(0))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
