@@ -393,6 +393,8 @@ func decoratedDemo() {
 | date / time / datetime / timestamp                 | time.Time   |
 | bit                                                | []byte      |
 
+`TIME` 返回 `time.Time`，以连接时区的 `0001-01-01 00:00:00` 为起点加上实际时长，保留负值、超过 24 小时的部分和微秒。此规则对两种 `parseTime` 设置都适用。
+
 ### SQLite
 
 | DB datatype                               | Go datatype |

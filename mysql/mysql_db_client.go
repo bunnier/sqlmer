@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/bunnier/sqlmer"
@@ -110,19 +111,41 @@ func bindArgs(sqlText string, args ...any) (string, []any, error) {
 func getScanTypeFn(cfg *mysqlDriver.Config) sqlen.GetScanTypeFunc {
 	var scanTypeRawBytes = reflect.TypeOf(sql.RawBytes{})
 	return func(columnType *sql.ColumnType) reflect.Type {
-		if !cfg.ParseTime && isTimeColumn(columnType.DatabaseTypeName()) {
-			return scanTypeRawBytes // MySql 的驱动，如果没有开启 ParseTime，只能通过 sql.RawBytes 进行 Scan，否则会失败。
+		switch columnType.DatabaseTypeName() {
+		case "TIME":
+			// MySQL 驱动不对 TIME 应用 parseTime。
+			return reflect.TypeFor[mysqlTime]()
+		case "TIMESTAMP", "DATETIME", "DATE":
+			if !cfg.ParseTime {
+				return scanTypeRawBytes
+			}
 		}
 		return columnType.ScanType()
 	}
 }
 
-// isTimeColumn 判断某个列是否是时间类型。
-func isTimeColumn(colTypeName string) bool {
-	return colTypeName == "TIMESTAMP" ||
-		colTypeName == "TIME" ||
-		colTypeName == "DATETIME" ||
-		colTypeName == "DATE"
+// MySQL TIME 是可带符号且可超过 24 小时的时长，如 -25:00:00.123456。
+type mysqlTime struct {
+	elapsed time.Duration
+	valid   bool
+}
+
+func (v *mysqlTime) Scan(value any) error {
+	*v = mysqlTime{}
+	var text sql.NullString
+	if err := text.Scan(value); err != nil || !text.Valid {
+		return err
+	}
+	parts := strings.Split(text.String, ":")
+	if len(parts) != 3 {
+		return fmt.Errorf("invalid MySQL TIME %q", text.String)
+	}
+	elapsed, err := time.ParseDuration(parts[0] + "h" + parts[1] + "m" + parts[2] + "s")
+	if err != nil {
+		return err
+	}
+	*v = mysqlTime{elapsed: elapsed, valid: true}
+	return nil
 }
 
 // getUnifyDataTypeFn 根据驱动配置返回一个统一处理数据类型的函数。
@@ -139,7 +162,16 @@ func getUnifyDataTypeFn(cfg *mysqlDriver.Config) sqlen.UnifyDataTypeFn {
 				*dest = string(v)
 			}
 
-		case "TIMESTAMP", "TIME", "DATETIME", "DATE":
+		case "TIME":
+			if v, ok := (*dest).(mysqlTime); ok {
+				if !v.valid {
+					*dest = nil
+				} else {
+					*dest = time.Date(1, time.January, 1, 0, 0, 0, 0, cfg.Loc).Add(v.elapsed)
+				}
+			}
+
+		case "TIMESTAMP", "DATETIME", "DATE":
 			if cfg.ParseTime {
 				break // 如果驱动开启了 ParseTime，就不需要再进行转换了。
 			}
