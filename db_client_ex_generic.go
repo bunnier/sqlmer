@@ -101,7 +101,8 @@ func (c *DbClientEx) MustScalarAsContext[T any](ctx context.Context, query strin
 }
 
 // ListAs 将所有行映射为 []T，未命中时返回非 nil 的空切片。
-// 结构体按列名映射，简单类型和 []byte 只读取第一列。可空数字可使用 *int 等指针类型。
+// 结构体按列名映射，简单类型读取第一列。可空数字可使用 *int 等指针类型。
+// []byte 默认读取第一列，注册自定义转换器时与 ListOf 一样传入整行。
 func (c *DbClientEx) ListAs[T any](query string, args ...any) ([]T, error) {
 	return c.listAs[T](c.Rows(query, args...))
 }

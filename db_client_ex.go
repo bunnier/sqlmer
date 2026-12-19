@@ -498,8 +498,11 @@ func (c *DbClientEx) scanList(rows *sqlen.EnhanceRows, elemTyp reflect.Type) (re
 	for underTyp.Kind() == reflect.Ptr {
 		underTyp = underTyp.Elem()
 	}
-	// 二进制值是单列数据，保留空字节串和 NULL 的区别。
-	complex := !conv.IsSimpleType(underTyp) && underTyp != reflect.TypeFor[[]byte]()
+	complex := !conv.IsSimpleType(underTyp)
+	// 默认将 []byte 作为单列读取。已注册的自定义转换器沿用 ListOf 的整行输入。
+	if underTyp == reflect.TypeFor[[]byte]() && len(c.Conv.Conf.CustomConverters) == 0 {
+		complex = false
+	}
 	vList := reflect.MakeSlice(reflect.SliceOf(elemTyp), 0, 0)
 
 	var fields []reflect.StructField

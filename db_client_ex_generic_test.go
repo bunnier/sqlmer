@@ -187,3 +187,11 @@ func TestListAsCustomConversion(t *testing.T) {
 		t.Fatalf("ListAs = %#v, %v. ListOf = %#v, %v", got, err, legacy, legacyErr)
 	}
 }
+
+func TestListAsCustomBinaryRow(t *testing.T) {
+	c := binaryRowClient(t)
+	got, err := c.ListAs[[]byte]("SELECT x'41' AS prefix, x'42' AS payload")
+	if err != nil || !reflect.DeepEqual(got, [][]byte{{0x42}}) {
+		t.Fatalf("ListAs custom converter received the wrong input: %#v, %v", got, err)
+	}
+}

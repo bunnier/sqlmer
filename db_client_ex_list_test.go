@@ -6,6 +6,7 @@ import (
 
 	"github.com/bunnier/sqlmer"
 	"github.com/bunnier/sqlmer/sqlite"
+	"github.com/cmstar/go-conv"
 )
 
 func TestListOfStructFields(t *testing.T) {
@@ -64,5 +65,27 @@ func BenchmarkListOfStruct(b *testing.B) {
 		if got := rows.([]item); len(got) != 256 || got[255] != (item{256, "name-256", 256.5}) {
 			b.Fatal("unexpected rows")
 		}
+	}
+}
+
+func binaryRowClient(t *testing.T) *sqlmer.DbClientEx {
+	t.Helper()
+	c := getSqliteClientExForTest(t)
+	c.Conv.Conf.CustomConverters = []conv.ConvertFunc{
+		func(src any, typ reflect.Type) (any, error) {
+			if row, ok := src.(map[string]any); ok && typ == reflect.TypeFor[[]byte]() {
+				return row["payload"], nil
+			}
+			return nil, nil
+		},
+	}
+	return c
+}
+
+func TestListOfCustomBinaryRow(t *testing.T) {
+	c := binaryRowClient(t)
+	got, err := c.ListOf([]byte{}, "SELECT x'41' AS prefix, x'42' AS payload")
+	if err != nil || !reflect.DeepEqual(got, [][]byte{{0x42}}) {
+		t.Fatalf("ListOf custom converter received the wrong input: %#v, %v", got, err)
 	}
 }
