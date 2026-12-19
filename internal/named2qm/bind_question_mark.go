@@ -88,6 +88,10 @@ func (binder *QuestionMarkSqlBinder) ParseNamedSqlToQuestionMark(sqlText string)
 		parsedResult.offsets = append(parsedResult.offsets, fixed.Len())
 		fixed.WriteByte('?')
 	}
+	if last == 0 {
+		// 没有参数或 @@ 转义时可直接返回原文。
+		return ParsedResult{Sql: sqlText}
+	}
 	fixed.WriteString(sqlText[last:])
 	parsedResult.Sql = fixed.String()
 	// 无命名参数的 SQL 通常是动态拼接的语句，跳过缓存以防止内存无限增长。
