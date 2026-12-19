@@ -64,3 +64,36 @@ func mustAs[T any](value T, hit bool, err error) (T, bool) {
 	}
 	return value, hit
 }
+
+// ScalarAs 将第一行第一列转换为 T，返回值与 ScalarInt 等方法约定一致。
+// 未命中时返回 (nil, false, nil)，命中 SQL NULL 时返回 (nil, true, nil)。
+// hit 表示查询是否命中行，转换失败时仍为 true。
+func (c *DbClientEx) ScalarAs[T any](query string, args ...any) (*T, bool, error) {
+	return c.scalarAs[T](c.Scalar(query, args...))
+}
+
+// ScalarAsContext 与 ScalarAs 相同，使用调用方的上下文。
+func (c *DbClientEx) ScalarAsContext[T any](ctx context.Context, query string, args ...any) (*T, bool, error) {
+	return c.scalarAs[T](c.ScalarContext(ctx, query, args...))
+}
+
+func (c *DbClientEx) scalarAs[T any](raw any, hit bool, err error) (*T, bool, error) {
+	if err != nil || !hit || raw == nil {
+		return nil, hit, err
+	}
+	value, err := c.convertAs[T](raw)
+	if err != nil {
+		return nil, true, err
+	}
+	return &value, true, nil
+}
+
+// MustScalarAs 与 ScalarAs 相同，发生错误时 panic。
+func (c *DbClientEx) MustScalarAs[T any](query string, args ...any) (*T, bool) {
+	return mustAs(c.ScalarAs[T](query, args...))
+}
+
+// MustScalarAsContext 与 ScalarAsContext 相同，发生错误时 panic。
+func (c *DbClientEx) MustScalarAsContext[T any](ctx context.Context, query string, args ...any) (*T, bool) {
+	return mustAs(c.ScalarAsContext[T](ctx, query, args...))
+}

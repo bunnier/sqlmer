@@ -85,3 +85,41 @@ func assertGenericPanic(t *testing.T, run func(), want error) {
 	}()
 	run()
 }
+
+func TestScalarAs(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	type userID int64
+	id, ok, err := c.ScalarAs[userID]("SELECT @p1, 'ignored'", "42")
+	if err != nil || !ok || id == nil || *id != 42 {
+		t.Fatalf("id=%v, ok=%v, err=%v", id, ok, err)
+	}
+	if v, hit := c.MustScalarAs[int]("SELECT 0"); !hit || v == nil || *v != 0 {
+		t.Fatalf("zero = %v, %v", v, hit)
+	}
+	if v, hit := c.MustScalarAsContext[int](t.Context(), "SELECT NULL"); !hit || v != nil {
+		t.Fatalf("NULL = %v, %v", v, hit)
+	}
+	if v, hit, err := c.ScalarAs[int]("SELECT 0 WHERE 0"); err != nil || hit || v != nil {
+		t.Fatalf("missing = %v, %v, %v", v, hit, err)
+	}
+	v, hit, err := c.ScalarAsContext[[]byte](t.Context(), "SELECT x''")
+	if err != nil || !hit || v == nil || *v == nil || len(*v) != 0 {
+		t.Fatalf("empty bytes = %v, %v, %v", v, hit, err)
+	}
+	if s, hit := c.MustScalarAs[string]("SELECT ''"); !hit || s == nil || *s != "" {
+		t.Fatalf("empty string = %v, %v", s, hit)
+	}
+}
+
+func TestScalarAsErrors(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	if v, hit, err := c.ScalarAs[int8]("SELECT 999"); err == nil || v != nil || !hit {
+		t.Fatalf("overflow = %v, %v, %v", v, hit, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := c.ScalarAsContext[string](ctx, "SELECT 1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	assertGenericPanic(t, func() { c.MustScalarAs[int]("SELECT @p1") }, sqlmer.ErrParseParamFailed)
+}
