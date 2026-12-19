@@ -155,3 +155,12 @@ func (r *EnhanceRows) Close() error {
 	}
 	return r.wrap(err)
 }
+
+// NextResultSet 切换结果集，列数、列名和扫描类型必须随新结果集重新获取。
+func (r *EnhanceRows) NextResultSet() bool {
+	if !r.Rows.NextResultSet() {
+		return false
+	}
+	r.columnMetaSlice = nil
+	return true
+}
