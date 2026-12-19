@@ -1,8 +1,11 @@
 package sqlmer
 
 import (
+	"fmt"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/cmstar/go-conv"
 )
@@ -33,8 +36,39 @@ func Extend(raw DbClient) *DbClientEx {
 	return &DbClientEx{raw, dbConv}
 }
 
+// matchStructColumns 只校验内置匹配器。自定义转换器有权自行解释整行数据。
+func (c *DbClientEx) matchStructColumns(typ reflect.Type, columns []string) ([]reflect.StructField, error) {
+	creator, ok := c.Conv.Conf.FieldMatcherCreator.(*conv.SimpleMatcherCreator)
+	if !ok || len(c.Conv.Conf.CustomConverters) != 0 {
+		return nil, nil
+	}
+	for typ != nil && typ.Kind() == reflect.Ptr {
+		typ = typ.Elem()
+	}
+	if typ == nil || typ.Kind() != reflect.Struct {
+		return nil, nil
+	}
+
+	matcher := creator.GetMatcher(typ)
+	fields := make([]reflect.StructField, len(columns))
+	for i, name := range columns {
+		field, ok := matcher.MatchField(name)
+		if !ok {
+			continue
+		}
+		for j := range fields[:i] {
+			if slices.Equal(field.Index, fields[j].Index) {
+				return nil, fmt.Errorf("sqlmer: columns %q and %q both map to field %s.%s", columns[j], name, typ, field.Name)
+			}
+		}
+		fields[i] = field
+	}
+	return fields, nil
+}
+
 // GetStruct 获取一行的查询结果，转化并填充到 ptr 。 ptr 必须是 struct 类型的指针。
 // 若查询没有命中行，返回 ok=false ， ptr 不会被赋值。
+// 默认匹配规则下，不同列名同时匹配同一字段时返回错误。
 func (c *DbClientEx) GetStruct(ptr any, query string, args ...any) (ok bool, err error) {
 	m, err := c.Get(query, args...)
 	if err != nil {
@@ -45,6 +79,9 @@ func (c *DbClientEx) GetStruct(ptr any, query string, args ...any) (ok bool, err
 		return false, nil
 	}
 
+	if _, err := c.matchStructColumns(reflect.TypeOf(ptr), slices.Sorted(maps.Keys(m))); err != nil {
+		return false, err
+	}
 	err = c.Conv.Convert(m, ptr)
 	if err != nil {
 		return false, err
@@ -375,7 +412,8 @@ func (c *DbClientEx) MustScalarOf(example any, query string, args ...any) (value
 	return
 }
 
-// ListOf 将查询结果的每一行转换到指定类型。返回转换后的元素的列表，需给定列表中的元素的类型。若查询没有命中行，返回空集。
+// ListType 将查询结果的每一行转换到指定类型。返回转换后的元素的列表，需给定列表中的元素的类型。若查询没有命中行，返回空集。
+// 默认匹配规则下，多列同时匹配同一结构体字段时返回错误。
 //
 // 注意，给定的 elemTyp 是元素的类型，返回的则是该元素的 slice ：
 //
@@ -405,6 +443,15 @@ func (c *DbClientEx) ListType(elemTyp reflect.Type, query string, args ...any) (
 		// 非复杂类型（就是数字、字符串这些），则从每一行的第一列的值转换。
 		// 未来， conv 库应该支持类似字段迭代器的功能，就可以不走 map 了，节省一层转换开销。
 		if complex {
+			if vList.Len() == 0 {
+				columns, err := rows.Columns()
+				if err != nil {
+					return nil, err
+				}
+				if _, err := c.matchStructColumns(underTyp, columns); err != nil {
+					return nil, err
+				}
+			}
 			m, err := rows.MapScan()
 			if err != nil {
 				return nil, err
