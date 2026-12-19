@@ -74,3 +74,6 @@ jobs:
 
       - name: Fuzz parameter binding
         run: go test -run '^$' -fuzz '^FuzzBindUnicodeParameter$' -fuzztime=5s -parallel=2 ./internal/named2qm
+
+      - name: Record query and binding benchmarks
+        run: go test -run '^$' -bench . -benchmem -benchtime=250ms -count=3 . ./internal/named2qm
