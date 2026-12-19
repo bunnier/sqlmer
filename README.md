@@ -420,7 +420,7 @@ func decoratedDemo() {
 
 ## 测试用例
 
-向 `main` 推送代码或提交以 `main` 为目标的 PR 时，GitHub Actions 会构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
+向 `main` 推送代码，或创建、重新打开和更新任意目标分支的 PR 时，GitHub Actions 会构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
 
 在本地运行同一套回归测试时，先按以下步骤配置数据库，准备好测试表后执行 `SQLMER_REQUIRE_TEST_DB=1 go test -race -count=1 -p 1 ./...`。`mysql` 和 `wrap` 共用测试表，按包串行执行可避免它们同时修改同一批记录。
 
