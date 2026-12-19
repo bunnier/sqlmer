@@ -58,6 +58,7 @@ func getDb(ctx context.Context, driverName string, dsn string, withPingCheck boo
 
 	if withPingCheck {
 		if err = db.PingContext(ctx); err != nil { // Open 操作并不会实际建立链接，需要 ping 一下，确保连接可用。
+			_ = db.Close()
 			return nil, err
 		}
 	}
