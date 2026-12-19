@@ -27,9 +27,7 @@ func (d Dialect) Parameters(query string) iter.Seq2[int, int] {
 				if i < len(query) && query[i] == '@' {
 					i++
 				} else {
-					for i < len(query) && isNameChar(query[i]) {
-						i++
-					}
+					i = d.nameEnd(query, i)
 				}
 				if i > start+1 && !yield(start, i) {
 					return
@@ -52,6 +50,22 @@ func (d Dialect) Parameters(query string) iter.Seq2[int, int] {
 			}
 		}
 	}
+}
+
+// SQLite 的变量名还可以包含 $ 和命名空间分隔符 ::。
+// 不能留下未绑定的原生占位符，否则后续位置参数可能被它提前消费。
+func (d Dialect) nameEnd(query string, i int) int {
+	for i < len(query) {
+		switch {
+		case isNameChar(query[i]) || d == SQLite && query[i] == '$':
+			i++
+		case d == SQLite && strings.HasPrefix(query[i:], "::"):
+			i += 2
+		default:
+			return i
+		}
+	}
+	return i
 }
 
 func isNameChar(c byte) bool {

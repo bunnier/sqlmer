@@ -37,9 +37,9 @@ func TestExecuteCommentDoesNotHideParameter(t *testing.T) {
 	}
 }
 
-func TestExecuteUnicodeParameterDoesNotShiftBindings(t *testing.T) {
+func TestExecuteSQLiteParameterDoesNotShiftBindings(t *testing.T) {
 	db := newSqliteDbClientForAbstractDbTest(t)
-	for _, name := range []string{"备注", "note备注", "备注_1"} {
+	for _, name := range []string{"备注", "note备注", "备注_1", "$备注", "::x", "名$称", "name::suffix"} {
 		t.Run(name, func(t *testing.T) {
 			// 如果只绑定 @id，SQLite 会把它赋给第一个占位符，导致 WHERE 匹配所有行。
 			query := "UPDATE go_TypeTest SET varcharTest=@" + name + " WHERE id=coalesce(@id,id)"
