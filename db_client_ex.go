@@ -412,6 +412,40 @@ func (c *DbClientEx) MustScalarOf(example any, query string, args ...any) (value
 	return
 }
 
+// 只对普通结构体或其一级指针直接填充字段。嵌入字段、多层指针和单个空列名
+// 涉及 conv 的特殊规则，仍由它转换整行。
+func (c *DbClientEx) listFields(elem, base reflect.Type, columns []string) ([]reflect.StructField, error) {
+	fields, err := c.matchStructColumns(base, columns)
+	if err != nil || fields == nil {
+		return nil, err
+	}
+	if (elem.Kind() == reflect.Ptr && elem.Elem() != base) || (len(columns) == 1 && columns[0] == "") {
+		return nil, nil
+	}
+	for i := range base.NumField() {
+		if base.Field(i).Anonymous {
+			return nil, nil
+		}
+	}
+	return fields, nil
+}
+
+func (c *DbClientEx) fillListStruct(dst reflect.Value, fields []reflect.StructField, values []any) error {
+	for i, field := range fields {
+		if field.Index == nil {
+			continue
+		}
+		value, err := c.Conv.ConvertType(values[i], field.Type)
+		if err != nil {
+			return fmt.Errorf("sqlmer: converting field %s: %w", field.Name, err)
+		}
+		if value != nil {
+			dst.Field(field.Index[0]).Set(reflect.ValueOf(value))
+		}
+	}
+	return nil
+}
+
 // ListType 将查询结果的每一行转换到指定类型。返回转换后的元素的列表，需给定列表中的元素的类型。若查询没有命中行，返回空集。
 // 默认匹配规则下，多列同时匹配同一结构体字段时返回错误。
 //
@@ -436,32 +470,42 @@ func (c *DbClientEx) ListType(elemTyp reflect.Type, query string, args ...any) (
 	complex := !conv.IsSimpleType(underTyp)
 	vList := reflect.MakeSlice(reflect.SliceOf(elemTyp), 0, 0)
 
+	var fields []reflect.StructField
 	for rows.Next() {
-		var row any
-
-		// 目标类型是复杂类型的，统一（目前也只能）将行转到 map ，再从 map 转换。
-		// 非复杂类型（就是数字、字符串这些），则从每一行的第一列的值转换。
-		// 未来， conv 库应该支持类似字段迭代器的功能，就可以不走 map 了，节省一层转换开销。
-		if complex {
-			if vList.Len() == 0 {
-				columns, err := rows.Columns()
-				if err != nil {
-					return nil, err
-				}
-				if _, err := c.matchStructColumns(underTyp, columns); err != nil {
-					return nil, err
-				}
-			}
-			m, err := rows.MapScan()
+		if complex && vList.Len() == 0 {
+			columns, err := rows.Columns()
 			if err != nil {
 				return nil, err
 			}
-			row = m
+			fields, err = c.listFields(elemTyp, underTyp, columns)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		var row any
+		if complex && fields == nil {
+			row, err = rows.MapScan()
+			if err != nil {
+				return nil, err
+			}
 		} else {
 			vals, err := rows.SliceScan()
 			if err != nil {
 				return nil, err
 			}
+			if fields != nil {
+				dst := reflect.New(underTyp).Elem()
+				if err := c.fillListStruct(dst, fields, vals); err != nil {
+					return nil, err
+				}
+				if elemTyp.Kind() == reflect.Ptr {
+					dst = dst.Addr()
+				}
+				vList = reflect.Append(vList, dst)
+				continue
+			}
+			// 简单类型只转换第一列。
 			row = vals[0]
 		}
 
