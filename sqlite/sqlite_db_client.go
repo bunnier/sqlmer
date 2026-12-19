@@ -53,14 +53,11 @@ func bindArgs(sqlText string, args ...any) (string, []any, error) {
 	return named2qm.BindQuestionMarkArgs(sqlText, args...)
 }
 
-// getScanTypeFn 根据驱动配置返回一个可以正确获取 Scan 类型的函数。
+// SQLite 同一列的值可以有不同类型，声明的列也可能出现 NULL。
+// 直接读取每一行的驱动值，避免把首次取到的 ScanType 套用到整列。
 func getScanTypeFn() sqlen.GetScanTypeFunc {
-	return func(columnType *sql.ColumnType) reflect.Type {
-		// 表达式没有声明类型，不能把第一行的 ScanType 套用到后续行。
-		if columnType.DatabaseTypeName() == "" {
-			return reflect.TypeFor[any]()
-		}
-		return columnType.ScanType()
+	return func(*sql.ColumnType) reflect.Type {
+		return reflect.TypeFor[any]()
 	}
 }
 
