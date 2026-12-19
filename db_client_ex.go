@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/cmstar/go-conv"
 )
@@ -36,6 +37,18 @@ func Extend(raw DbClient) *DbClientEx {
 	return &DbClientEx{raw, dbConv}
 }
 
+// go-conv v0.6.6 的匹配器和跨客户端共享的 FieldWalker 都在首次匹配时
+// 非同步地读取初始化状态。只串行预热，实际的列匹配和行转换无需持锁。
+var matcherInitMu sync.Mutex
+
+func initializedMatcher(creator *conv.SimpleMatcherCreator, typ reflect.Type) conv.FieldMatcher {
+	matcher := creator.GetMatcher(typ)
+	matcherInitMu.Lock()
+	defer matcherInitMu.Unlock()
+	matcher.MatchField("")
+	return matcher
+}
+
 // matchStructColumns 只校验内置匹配器。自定义转换器有权自行解释整行数据。
 func (c *DbClientEx) matchStructColumns(typ reflect.Type, columns []string) ([]reflect.StructField, error) {
 	creator, ok := c.Conv.Conf.FieldMatcherCreator.(*conv.SimpleMatcherCreator)
@@ -49,7 +62,7 @@ func (c *DbClientEx) matchStructColumns(typ reflect.Type, columns []string) ([]r
 		return nil, nil
 	}
 
-	matcher := creator.GetMatcher(typ)
+	matcher := initializedMatcher(creator, typ)
 	fields := make([]reflect.StructField, len(columns))
 	for i, name := range columns {
 		field, ok := matcher.MatchField(name)
