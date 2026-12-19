@@ -132,6 +132,9 @@ func extendInParams(sqlText string, params map[string]any) (string, []any, error
 			!paramValue.Type().ConvertibleTo(reflect.TypeOf([]byte{})) {
 			paramLen := paramValue.Len()
 			if paramLen == 0 {
+				if !sqlscan.SQLServer.InList(sqlText, start, end) {
+					return "", nil, fmt.Errorf("%w: empty slice outside IN list for @%s", sqlmer.ErrParseParamFailed, paramName)
+				}
 				newSqlBuilder.WriteString("NULL")
 				continue
 			}

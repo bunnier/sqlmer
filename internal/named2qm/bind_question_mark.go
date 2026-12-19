@@ -121,8 +121,7 @@ func (binder *QuestionMarkSqlBinder) BindQuestionMarkArgs(sqlText string, args .
 				return "", nil, fmt.Errorf("%w:\nlack of parameter\nsql = %s", sqlmer.ErrParseParamFailed, namedParsedResult.Sql)
 			}
 		}
-		namedParsedResult.Sql, resultArgs = namedParsedResult.extendInParams(resultArgs)
-		return namedParsedResult.Sql, resultArgs, nil
+		return namedParsedResult.extendInParams(resultArgs, binder.dialect)
 	}
 
 	// slice 语句中使用的顺序未必是递增的，且可能重复引用同一个索引，所以这里也需要整理顺序。
@@ -149,12 +148,11 @@ func (binder *QuestionMarkSqlBinder) BindQuestionMarkArgs(sqlText string, args .
 		resultArgs = append(resultArgs, args[index])
 	}
 
-	namedParsedResult.Sql, resultArgs = namedParsedResult.extendInParams(resultArgs)
-	return namedParsedResult.Sql, resultArgs, nil
+	return namedParsedResult.extendInParams(resultArgs, binder.dialect)
 }
 
 // extendInParams 处理 SQL IN 子句的参数展开，将切片类型的参数展开为多个问号占位符。
-func (parsed ParsedResult) extendInParams(params []any) (string, []any) {
+func (parsed ParsedResult) extendInParams(params []any, dialect sqlscan.Dialect) (string, []any, error) {
 	// 复用解析阶段记录的位置，避免把注释或字符串里的 ? 当成参数。
 	var fixed strings.Builder
 	var expanded []any
@@ -174,6 +172,9 @@ func (parsed ParsedResult) extendInParams(params []any) (string, []any) {
 		expanded = append(expanded, params[copied:i]...)
 		copied = i + 1
 		if value.Len() == 0 {
+			if !dialect.InList(parsed.Sql, offset, offset+1) {
+				return "", nil, fmt.Errorf("%w: empty slice outside IN list for @%s", sqlmer.ErrParseParamFailed, parsed.Names[i])
+			}
 			fixed.WriteString("NULL")
 			continue
 		}
@@ -184,8 +185,8 @@ func (parsed ParsedResult) extendInParams(params []any) (string, []any) {
 		}
 	}
 	if expanded == nil {
-		return parsed.Sql, params
+		return parsed.Sql, params, nil
 	}
 	fixed.WriteString(parsed.Sql[last:])
-	return fixed.String(), append(expanded, params[copied:]...)
+	return fixed.String(), append(expanded, params[copied:]...), nil
 }

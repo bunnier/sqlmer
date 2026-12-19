@@ -316,3 +316,21 @@ func FuzzBindUnicodeParameter(f *testing.F) {
 		}
 	})
 }
+
+func TestBindEmptySliceOnlyInList(t *testing.T) {
+	for _, bind := range []func(string, ...any) (string, []any, error){BindQuestionMarkArgs, BindMySQLArgs} {
+		for _, q := range []string{"SELECT @p1", "UPDATE t SET n=@p1", "SELECT min(@p1)", "SELECT 1 /* IN ( */ + @p1"} {
+			if _, _, err := bind(q, []int{}); !errors.Is(err, sqlmer.ErrParseParamFailed) {
+				t.Errorf("%q: %v", q, err)
+			}
+		}
+		got, args, err := bind("SELECT 1 WHERE 1 not in /*list*/ ( @p1 )", []int{})
+		if err != nil || got != "SELECT 1 WHERE 1 not in /*list*/ ( NULL )" || len(args) != 0 {
+			t.Errorf("got %q %#v %v", got, args, err)
+		}
+		got, args, err = bind("SELECT @p1", []byte{})
+		if err != nil || got != "SELECT ?" || !reflect.DeepEqual(args, []any{[]byte{}}) {
+			t.Errorf("byte slice: %q %#v %v", got, args, err)
+		}
+	}
+}

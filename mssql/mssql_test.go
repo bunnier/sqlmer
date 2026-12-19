@@ -2,8 +2,11 @@ package mssql
 
 import (
 	"database/sql"
+	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/bunnier/sqlmer"
 )
 
 func Test_bindMsSqlArgs(t *testing.T) {
@@ -78,5 +81,15 @@ func TestBindMsSqlNilArgument(t *testing.T) {
 	query, args, err := bindArgs("SELECT @p1", nil)
 	if err != nil || query != "SELECT @p1" || !reflect.DeepEqual(args, []any{nil}) {
 		t.Fatalf("got %q %#v %v", query, args, err)
+	}
+}
+
+func TestBindMsSqlEmptySlice(t *testing.T) {
+	if _, _, err := bindArgs("UPDATE t SET n=@p1", []int{}); !errors.Is(err, sqlmer.ErrParseParamFailed) {
+		t.Fatalf("expected parameter error, got %v", err)
+	}
+	sqlText, args, err := bindArgs("SELECT 1 WHERE id IN (/* ids */ @ids)", map[string]any{"ids": []int{}})
+	if err != nil || sqlText != "SELECT 1 WHERE id IN (/* ids */ NULL)" || len(args) != 0 {
+		t.Fatalf("%q %#v %v", sqlText, args, err)
 	}
 }

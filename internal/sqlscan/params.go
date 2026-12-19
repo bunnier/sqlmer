@@ -39,10 +39,10 @@ func (d Dialect) Parameters(query string) iter.Seq2[int, int] {
 			case c == '/' && d == MySQL && strings.HasPrefix(query[i:], "/*!"):
 				// MySQL 会执行这类注释中的 SQL，继续扫描其中的参数。
 				i += 3
-			case c == '/' && strings.HasPrefix(query[i:], "/*"):
-				i = d.blockCommentEnd(query, i+2)
-			case c == '#' && d == MySQL, c == '-' && d.lineComment(query[i:]):
-				for i < len(query) && query[i] != '\n' && !(d == SQLServer && query[i] == '\r') {
+			case c == '/', c == '#', c == '-':
+				if end := d.commentEnd(query, i); end > i {
+					i = end
+				} else {
 					i++
 				}
 			default:
@@ -109,4 +109,64 @@ func (d Dialect) blockCommentEnd(s string, i int) int {
 		}
 	}
 	return i
+}
+
+// commentEnd 跳过普通注释。MySQL 的可执行注释仍需扫描。
+func (d Dialect) commentEnd(s string, i int) int {
+	switch {
+	case strings.HasPrefix(s[i:], "/*") && !(d == MySQL && strings.HasPrefix(s[i:], "/*!")):
+		return d.blockCommentEnd(s, i+2)
+	case s[i] == '#' && d == MySQL, d.lineComment(s[i:]):
+		for i < len(s) && s[i] != '\n' && !(d == SQLServer && s[i] == '\r') {
+			i++
+		}
+	}
+	return i
+}
+
+// InList 仅在遇到空切片时使用。只有 IN 列表的直接元素才能展开为 NULL，
+// 避免把 SET、VALUES 或函数中的空切片当成一个 SQL 空值。
+func (d Dialect) InList(query string, start, end int) bool {
+	var groups []bool
+	var prev string
+	found := false
+	for i := 0; i < len(query); {
+		if query[i] <= ' ' {
+			i++
+			continue
+		}
+		if next := d.commentEnd(query, i); next != i {
+			i = next
+			continue
+		}
+		if i >= end {
+			return found && (query[i] == ')' || query[i] == ',')
+		}
+		if i == start {
+			if len(groups) == 0 || !groups[len(groups)-1] || (prev != "(" && prev != ",") {
+				return false
+			}
+			found = true
+			i = end
+			continue
+		}
+
+		first := i
+		c := query[i]
+		i++
+		switch {
+		case c == '(':
+			groups = append(groups, strings.EqualFold(prev, "IN"))
+		case c == ')' && len(groups) > 0:
+			groups = groups[:len(groups)-1]
+		case c == '\'' || c == '"' || c == '`' && d != SQLServer:
+			i = quotedEnd(query, i, c, d == MySQL && c != '`')
+		case c == '[' && d != MySQL:
+			i = quotedEnd(query, i, ']', false)
+		case isNameChar(c):
+			i = d.nameEnd(query, i)
+		}
+		prev = query[first:i]
+	}
+	return false
 }

@@ -1,8 +1,11 @@
 package sqlmer_test
 
 import (
+	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/bunnier/sqlmer"
 )
 
 func TestExecuteUTF8BeforeTrailingParameter(t *testing.T) {
@@ -67,5 +70,17 @@ func TestNilParameter(t *testing.T) {
 		if err != nil || !ok || v != nil {
 			t.Errorf("Scalar(%#v) = (%v, %t, %v), want (nil, true, nil)", args, v, ok, err)
 		}
+	}
+}
+
+func TestEmptySliceCannotClearScalar(t *testing.T) {
+	db := newSqliteDbClientForAbstractDbTest(t)
+	_, err := db.Execute("UPDATE go_TypeTest SET nullTextTest=@n WHERE id=3", map[string]any{"n": []string{}})
+	if !errors.Is(err, sqlmer.ErrParseParamFailed) {
+		t.Fatalf("expected parameter error, got %v", err)
+	}
+	v, ok, err := db.Scalar("SELECT nullTextTest FROM go_TypeTest WHERE id=3")
+	if err != nil || !ok || v != "行3text" {
+		t.Fatalf("unexpected stored value %v, %v, %v", v, ok, err)
 	}
 }

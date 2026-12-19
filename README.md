@@ -208,7 +208,7 @@ func rowsDemo() {
 
 这段示例主要覆盖了两类能力：
 
-- slice / array 参数可以直接参与 `IN` 查询；
+- slice / array 参数可以直接参与 `IN` 查询。空列表在 `IN` 或 `NOT IN` 中展开为 `NULL`，其他位置返回 `ErrParseParamFailed`。`[]byte{}` 仍表示空字节串。
 - 如果偏好标准库风格，也可以继续使用增强后的 `sql.Rows` / `sql.Row`。
 
 ### Struct 映射与轻量化 ORM

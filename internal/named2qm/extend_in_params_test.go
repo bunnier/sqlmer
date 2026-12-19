@@ -11,7 +11,10 @@ func Test_extendInParams_single(t *testing.T) {
 	expSQL := "select 1 from t where id = ?"
 	expParams := []any{1}
 
-	gotSQL, gotParams := ParseNamedSqlToQuestionMark(sql).extendInParams(params)
+	gotSQL, gotParams, err := BindQuestionMarkArgs(sql, params...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if gotSQL != expSQL {
 		t.Errorf("expected sql=%s, got=%s", expSQL, gotSQL)
 	}
@@ -26,7 +29,10 @@ func Test_extendInParams_slice(t *testing.T) {
 	expSQL := "select 1 from t where id in (?,?,?)"
 	expParams := []any{1, 2, 3}
 
-	gotSQL, gotParams := ParseNamedSqlToQuestionMark(sql).extendInParams(params)
+	gotSQL, gotParams, err := BindQuestionMarkArgs(sql, params...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if gotSQL != expSQL {
 		t.Errorf("expected sql=%s, got=%s", expSQL, gotSQL)
 	}
@@ -41,7 +47,10 @@ func Test_extendInParams_single_with_slice(t *testing.T) {
 	expSQL := "select 1 from t where id!=? AND id in (?,?,?)"
 	expParams := []any{5, 1, 2, 3}
 
-	gotSQL, gotParams := ParseNamedSqlToQuestionMark(sql).extendInParams(params)
+	gotSQL, gotParams, err := BindQuestionMarkArgs(sql, params...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if gotSQL != expSQL {
 		t.Errorf("expected sql=%s, got=%s", expSQL, gotSQL)
 	}
@@ -56,7 +65,10 @@ func Test_extendInParams_empty_slice(t *testing.T) {
 	expSQL := "select 1 from t where id in (NULL)"
 	expParams := []any{}
 
-	gotSQL, gotParams := ParseNamedSqlToQuestionMark(sql).extendInParams(params)
+	gotSQL, gotParams, err := BindQuestionMarkArgs(sql, params...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if gotSQL != expSQL {
 		t.Errorf("expected sql=%s, got=%s", expSQL, gotSQL)
 	}
@@ -71,7 +83,10 @@ func Test_extendInParams_regular(t *testing.T) {
 	expSQL := "select 1 from t where name = ? and age = ?"
 	expParams := []any{"Alice", 30}
 
-	gotSQL, gotParams := ParseNamedSqlToQuestionMark(sql).extendInParams(params)
+	gotSQL, gotParams, err := BindQuestionMarkArgs(sql, params...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if gotSQL != expSQL {
 		t.Errorf("expected sql=%s, got=%s", expSQL, gotSQL)
 	}
