@@ -56,6 +56,14 @@ func (c *DbClientEx) matchStructColumns(typ reflect.Type, columns []string) ([]r
 		if !ok {
 			continue
 		}
+		// go-conv v0.6.6 可能丢失嵌入结构体中带标签字段的父级索引。
+		// 先确认一级索引确实指向匹配字段，避免越界或写入其他字段。
+		if len(field.Index) == 1 && field.Tag != "" {
+			index := field.Index[0]
+			if index >= typ.NumField() || !reflect.DeepEqual(typ.Field(index), field) {
+				return nil, fmt.Errorf("sqlmer: invalid field index for column %q in %s", name, typ)
+			}
+		}
 		for j := range fields[:i] {
 			if slices.Equal(field.Index, fields[j].Index) {
 				return nil, fmt.Errorf("sqlmer: columns %q and %q both map to field %s.%s", columns[j], name, typ, field.Name)

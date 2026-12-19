@@ -54,3 +54,21 @@ func TestStructColumnsRespectCustomConversion(t *testing.T) {
 		t.Errorf("ListOf: result=%v err=%v", list, err)
 	}
 }
+
+func TestStructColumnsInvalidEmbeddedTag(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	type Profile struct {
+		Id   int64
+		Name string `conv:"user_name"`
+	}
+	type user struct{ *Profile }
+
+	const query = "SELECT 'Alice' AS user_name"
+	var dst user
+	if ok, err := c.GetStruct(&dst, query); err == nil || ok || dst.Profile != nil {
+		t.Fatalf("invalid embedded field should fail before assignment: %#v, %v, %v", dst, ok, err)
+	}
+	if rows, err := c.ListOf(user{}, query); err == nil || rows != nil {
+		t.Fatalf("invalid embedded field should fail before assignment: %#v, %v", rows, err)
+	}
+}
