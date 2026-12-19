@@ -17,13 +17,16 @@ func ExtendTx(raw TransactionKeeper) *TransactionKeeperEx {
 	}
 }
 
-// CreateTransactionEx 基于 DbClient.CreateTransaction 创建一个 TransactionKeeperEx 实例。
+// CreateTransactionEx 创建事务并沿用当前客户端的转换配置。
 func (c *DbClientEx) CreateTransactionEx() (*TransactionKeeperEx, error) {
-	if tx, err := c.DbClient.CreateTransaction(); err != nil {
+	tx, err := c.DbClient.CreateTransaction()
+	if err != nil {
 		return nil, err
-	} else {
-		return ExtendTx(tx), nil
 	}
+	return &TransactionKeeperEx{
+		DbClientEx:        &DbClientEx{DbClient: tx, Conv: c.Conv},
+		TransactionKeeper: tx,
+	}, nil
 }
 
 // MustCreateTransactionEx（和 MustCreateTransaction 一致） 用于开始一个事务。

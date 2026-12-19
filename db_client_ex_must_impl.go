@@ -19,11 +19,11 @@ func (client *DbClientEx) getExecTimeoutContext() (context.Context, context.Canc
 //
 //	@tran 返回一个TransactionKeeperEx 实例（实现了 TransactionKeeper、DbClient 接口） 接口的对象，在上面执行的语句会在同一个事务中执行。
 func (client *DbClientEx) MustCreateTransaction() *TransactionKeeperEx {
-	if tx, err := client.CreateTransaction(); err != nil {
+	tx, err := client.CreateTransactionEx()
+	if err != nil {
 		panic(err)
-	} else {
-		return ExtendTx(tx)
 	}
+	return tx
 }
 
 // MustExecute 用于执行非查询 sql 语句，并返回所影响的行数。
