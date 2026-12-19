@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
-	"sync/atomic"
+	"sync"
 )
 
 // 用于统一不同驱动在 Go 中的映射类型。
@@ -21,7 +21,8 @@ type EnhanceRows struct {
 	unifyDataType UnifyDataTypeFn
 	wrapErr       ErrWrapper
 	cancel        context.CancelFunc
-	errAtClose    atomic.Pointer[error]
+	nextMu        sync.Mutex // 事务切换时保存 Err 不能与最后一次 Next 并发。
+	errAtClose    *error
 
 	columnMetaSlice []*columnMeta // 用于对列的元数据做缓存。
 
@@ -142,7 +143,10 @@ func (r *EnhanceRows) Err() error {
 	if r.err != nil {
 		return r.err
 	}
-	if final := r.errAtClose.Load(); final != nil {
+	r.nextMu.Lock()
+	final := r.errAtClose
+	r.nextMu.Unlock()
+	if final != nil {
 		r.err = r.wrap(*final)
 	} else {
 		r.err = r.wrap(r.Rows.Err())
@@ -173,7 +177,10 @@ func (r *EnhanceRows) release() {
 
 // Next 仅在最后一个结果集读完时释放游标，不能提前消费下一个结果集。
 func (r *EnhanceRows) Next() bool {
-	if r.Rows.Next() {
+	r.nextMu.Lock()
+	next := r.Rows.Next()
+	r.nextMu.Unlock()
+	if next {
 		return true
 	}
 	// database/sql 会在最终 EOF 或迭代出错时自动关闭 Rows，关闭后 Columns 返回错误。
@@ -199,11 +206,12 @@ func (r *EnhanceRows) NextResultSet() bool {
 func (r *EnhanceRows) SetCancelFunc(cancel context.CancelFunc) {
 	// database/sql 可能在 Close 之后才观察到内部取消，先保留真正的迭代错误。
 	r.cancel = func() {
-		if r.errAtClose.Load() == nil {
+		r.nextMu.Lock()
+		defer r.nextMu.Unlock()
+		if r.errAtClose == nil {
 			err := r.Rows.Err()
-			if r.errAtClose.CompareAndSwap(nil, &err) {
-				cancel()
-			}
+			r.errAtClose = &err
+			cancel()
 		}
 	}
 	if r.tx != nil {

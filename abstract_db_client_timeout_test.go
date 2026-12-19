@@ -3,6 +3,7 @@ package sqlmer_test
 import (
 	"context"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/bunnier/sqlmer"
@@ -78,5 +79,40 @@ func TestQueryTimeoutLifetime(t *testing.T) {
 	defer cancel()
 	if err := ex.MustRowsContext(ctx, "SELECT 1").Close(); err != nil || ctx.Err() != nil {
 		t.Fatalf("rows.Close = %v, caller context = %v", err, ctx.Err())
+	}
+}
+
+func TestTransactionClosesRowsDuringFinalNext(t *testing.T) {
+	db, err := sqlite.NewSqliteDbClient(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Db.Close()
+	tx, err := db.CreateTransaction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Close()
+
+	for i := 0; i < 64; i++ {
+		rows, err := tx.Rows("SELECT 1 WHERE 0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var next bool
+		var inner sqlmer.TransactionKeeper
+		wg.Go(func() { next = rows.Next() })
+		wg.Go(func() { inner, err = tx.CreateTransaction() })
+		wg.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next || rows.Err() != nil {
+			t.Fatalf("expected clean EOF, got %v", rows.Err())
+		}
+		if err := inner.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
