@@ -168,7 +168,7 @@ func (client *AbstractDbClient) Exists(sqlText string, args ...any) (bool, error
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *AbstractDbClient) ExistsContext(ctx context.Context, sqlText string, args ...any) (bool, error) {
-	rows, _, _, err := client.bindAndQueryRowsContext(ctx, sqlText, args...)
+	rows, err := client.RowsContext(ctx, sqlText, args...)
 	if err != nil {
 		return false, err
 	}
@@ -322,7 +322,7 @@ func (client *AbstractDbClient) SliceGet(sqlText string, args ...any) ([]map[str
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *AbstractDbClient) SliceGetContext(ctx context.Context, sqlText string, args ...any) ([]map[string]any, error) {
-	rows, _, _, err := client.bindAndQueryRowsContext(ctx, sqlText, args...)
+	rows, err := client.RowsContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}
