@@ -9,11 +9,6 @@ import (
 
 var _ MustDbClient = (*DbClientEx)(nil)
 
-// getExecTimeoutContext 用于获取数据库语句默认超时 context。
-func (client *DbClientEx) getExecTimeoutContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), client.GetExecTimeout())
-}
-
 // MustCreateTransactionEx（和 MustCreateTransaction 一致） 用于开始一个事务。
 // returns:
 //
@@ -41,8 +36,11 @@ func (client *DbClientEx) MustCreateTransaction() *TransactionKeeperEx {
 //   - sqlmer.ErrGetEffectedRows: 当执行成功，但驱动不支持获取影响行数时候，返回该类型错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustExecute(sqlText string, args ...any) int64 {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustExecuteContext(ctx, sqlText, args...)
+	if res, err := client.Execute(sqlText, args...); err != nil {
+		panic(err)
+	} else {
+		return res
+	}
 }
 
 // MustExecuteContext 用于执行非查询SQL语句，并返回所影响的行数。
@@ -81,8 +79,9 @@ func (client *DbClientEx) MustExecuteContext(ctx context.Context, sqlText string
 //   - sqlmer.ErrExpectedSizeWrong: 当没有影响到预期行数时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustSizedExecute(expectedSize int64, sqlText string, args ...any) {
-	ctx, _ := client.getExecTimeoutContext()
-	client.MustSizedExecuteContext(ctx, expectedSize, sqlText, args...)
+	if err := client.SizedExecute(expectedSize, sqlText, args...); err != nil {
+		panic(err)
+	}
 }
 
 // MustSizedExecuteContext 用于执行非查询 sql 语句，并断言所影响的行数。
@@ -118,8 +117,15 @@ func (client *DbClientEx) MustSizedExecuteContext(ctx context.Context, expectedS
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustExists(sqlText string, args ...any) bool {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustExistsContext(ctx, sqlText, args...)
+	if res, err := client.Exists(sqlText, args...); err != nil {
+		if err == sql.ErrNoRows { // 找不到行时候，仅返回 nil，不做 panic。
+			return false
+		} else {
+			panic(err)
+		}
+	} else {
+		return res
+	}
 }
 
 // MustExistsContext 用于判断给定的查询的结果是否至少包含 1 行。
@@ -163,8 +169,11 @@ func (client *DbClientEx) MustExistsContext(ctx context.Context, sqlText string,
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustScalar(sqlText string, args ...any) (any, bool) {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustScalarContext(ctx, sqlText, args...)
+	if res, hit, err := client.Scalar(sqlText, args...); err != nil {
+		panic(err)
+	} else {
+		return res, hit
+	}
 }
 
 // MustScalarContext 用于获取查询的第一行第一列的值。
@@ -204,8 +213,15 @@ func (client *DbClientEx) MustScalarContext(ctx context.Context, sqlText string,
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustGet(sqlText string, args ...any) map[string]any {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustGetContext(ctx, sqlText, args...)
+	if res, err := client.Get(sqlText, args...); err != nil {
+		if err == sql.ErrNoRows { // 找不到行时候，仅返回 nil，不做 panic。
+			return nil
+		} else {
+			panic(err)
+		}
+	} else {
+		return res
+	}
 }
 
 // MustGetContext 用于获取查询结果的第一行记录。
@@ -248,8 +264,15 @@ func (client *DbClientEx) MustGetContext(ctx context.Context, sqlText string, ar
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustSliceGet(sqlText string, args ...any) []map[string]any {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustSliceGetContext(ctx, sqlText, args...)
+	if res, err := client.SliceGet(sqlText, args...); err != nil {
+		if err == sql.ErrNoRows { // 找不到行时候，仅返回 nil，不做 panic。
+			return nil
+		} else {
+			panic(err)
+		}
+	} else {
+		return res
+	}
 }
 
 // MustSliceGetContext 用于获取查询结果的所有行。
@@ -292,8 +315,11 @@ func (client *DbClientEx) MustSliceGetContext(ctx context.Context, sqlText strin
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustRow(sqlText string, args ...any) *sqlen.EnhanceRow {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustRowContext(ctx, sqlText, args...)
+	if res, err := client.Row(sqlText, args...); err != nil {
+		panic(err)
+	} else {
+		return res
+	}
 }
 
 // MustRowContext 用于获取单个查询结果行。
@@ -332,8 +358,11 @@ func (client *DbClientEx) MustRowContext(ctx context.Context, sqlText string, ar
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *DbClientEx) MustRows(sqlText string, args ...any) *sqlen.EnhanceRows {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.MustRowsContext(ctx, sqlText, args...)
+	if res, err := client.Rows(sqlText, args...); err != nil {
+		panic(err)
+	} else {
+		return res
+	}
 }
 
 // MustRowsContext 用于获取查询结果行的游标对象。

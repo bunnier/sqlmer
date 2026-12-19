@@ -14,7 +14,7 @@ type TxEnhance struct {
 	*sql.Tx
 	dbEnhance *DbEnhance // 用于统一不同驱动在 Go 中的映射类型。
 	mu        sync.Mutex
-	openRows  map[*sql.Rows]struct{}
+	openRows  map[*sql.Rows]context.CancelFunc
 }
 
 func NewTxEnhance(tx *sql.Tx, dbEnhance *DbEnhance) *TxEnhance {
@@ -49,9 +49,9 @@ func (tx *TxEnhance) EnhancedQueryContext(ctx context.Context, query string, arg
 	}
 	tx.mu.Lock()
 	if tx.openRows == nil {
-		tx.openRows = make(map[*sql.Rows]struct{})
+		tx.openRows = make(map[*sql.Rows]context.CancelFunc)
 	}
-	tx.openRows[rows] = struct{}{}
+	tx.openRows[rows] = nil
 	tx.mu.Unlock()
 	return &EnhanceRows{
 		tx:            tx,
@@ -70,9 +70,12 @@ func (tx *TxEnhance) CloseRows() error {
 	tx.mu.Unlock()
 
 	var err error
-	for r := range rows {
+	for r, cancel := range rows {
 		if closeErr := r.Close(); closeErr != nil {
 			err = errors.Join(err, closeErr)
+		}
+		if cancel != nil {
+			cancel()
 		}
 	}
 	return err

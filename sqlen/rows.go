@@ -1,8 +1,10 @@
 package sqlen
 
 import (
+	"context"
 	"database/sql"
 	"reflect"
+	"sync/atomic"
 )
 
 // 用于统一不同驱动在 Go 中的映射类型。
@@ -18,6 +20,8 @@ type EnhanceRows struct {
 	getScanTypeFn GetScanTypeFunc // 用于获取用于 Scan 的数据类型。
 	unifyDataType UnifyDataTypeFn
 	wrapErr       ErrWrapper
+	cancel        context.CancelFunc
+	errAtClose    atomic.Pointer[error]
 
 	columnMetaSlice []*columnMeta // 用于对列的元数据做缓存。
 
@@ -138,7 +142,11 @@ func (r *EnhanceRows) Err() error {
 	if r.err != nil {
 		return r.err
 	}
-	r.err = r.wrap(r.Rows.Err())
+	if final := r.errAtClose.Load(); final != nil {
+		r.err = r.wrap(*final)
+	} else {
+		r.err = r.wrap(r.Rows.Err())
+	}
 	return r.err
 }
 
@@ -158,6 +166,9 @@ func (r *EnhanceRows) release() {
 		delete(r.tx.openRows, r.Rows)
 		r.tx.mu.Unlock()
 	}
+	if r.cancel != nil {
+		r.cancel()
+	}
 }
 
 // Next 仅在最后一个结果集读完时释放游标，不能提前消费下一个结果集。
@@ -166,7 +177,7 @@ func (r *EnhanceRows) Next() bool {
 		return true
 	}
 	// database/sql 会在最终 EOF 或迭代出错时自动关闭 Rows，关闭后 Columns 返回错误。
-	if r.tx != nil {
+	if r.tx != nil || r.cancel != nil {
 		if _, err := r.Rows.Columns(); err != nil {
 			r.release()
 		}
@@ -182,4 +193,28 @@ func (r *EnhanceRows) NextResultSet() bool {
 	}
 	r.columnMetaSlice = nil
 	return true
+}
+
+// SetCancelFunc 在交付游标前绑定库创建的超时上下文。事务切换层级时也会关闭游标。
+func (r *EnhanceRows) SetCancelFunc(cancel context.CancelFunc) {
+	// database/sql 可能在 Close 之后才观察到内部取消，先保留真正的迭代错误。
+	r.cancel = func() {
+		if r.errAtClose.Load() == nil {
+			err := r.Rows.Err()
+			if r.errAtClose.CompareAndSwap(nil, &err) {
+				cancel()
+			}
+		}
+	}
+	if r.tx != nil {
+		r.tx.mu.Lock()
+		_, open := r.tx.openRows[r.Rows]
+		if open {
+			r.tx.openRows[r.Rows] = r.cancel
+		}
+		r.tx.mu.Unlock()
+		if !open {
+			r.cancel()
+		}
+	}
 }

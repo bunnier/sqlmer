@@ -1,6 +1,7 @@
 package sqlen
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 )
@@ -119,4 +120,13 @@ func (r *EnhanceRow) SliceScan() (res []any, err error) {
 // Err 返回创建查询时的错误；无匹配行或扫描失败通过 Scan 系列方法返回。
 func (r *EnhanceRow) Err() error {
 	return r.err
+}
+
+// SetCancelFunc 将库创建的超时上下文交给底层游标，扫描完成后释放。
+func (r *EnhanceRow) SetCancelFunc(cancel context.CancelFunc) {
+	if r.rows == nil {
+		cancel()
+		return
+	}
+	r.rows.SetCancelFunc(cancel)
 }

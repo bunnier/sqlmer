@@ -359,8 +359,14 @@ func (client *AbstractDbClient) SliceGetContext(ctx context.Context, sqlText str
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *AbstractDbClient) Row(sqlText string, args ...any) (*sqlen.EnhanceRow, error) {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.RowContext(ctx, sqlText, args...)
+	ctx, cancel := client.getExecTimeoutContext()
+	row, err := client.RowContext(ctx, sqlText, args...)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	row.SetCancelFunc(cancel)
+	return row, nil
 }
 
 // RowContext 用于获取单个查询结果行。
@@ -406,8 +412,14 @@ func (client *AbstractDbClient) RowContext(ctx context.Context, sqlText string, 
 //   - sqlmer.ErrParseParamFailed: 当 SQL 语句中的参数解析失败时返回该类错误。
 //   - sqlmer.ErrExecutingSql: 当 SQL 语句执行时遇到错误，返回该类型错误。
 func (client *AbstractDbClient) Rows(sqlText string, args ...any) (*sqlen.EnhanceRows, error) {
-	ctx, _ := client.getExecTimeoutContext()
-	return client.RowsContext(ctx, sqlText, args...)
+	ctx, cancel := client.getExecTimeoutContext()
+	rows, err := client.RowsContext(ctx, sqlText, args...)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	rows.SetCancelFunc(cancel)
+	return rows, nil
 }
 
 // RowsContext 用于获取查询结果行的游标对象。
