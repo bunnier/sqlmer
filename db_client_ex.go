@@ -67,7 +67,7 @@ func (c *DbClientEx) MustGetStruct(ptr any, query string, args ...any) (ok bool)
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarString(query string, args ...any) (value *string, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -95,7 +95,7 @@ func (c *DbClientEx) MustScalarString(query string, args ...any) (value *string,
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarInt(query string, args ...any) (value *int, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -123,7 +123,7 @@ func (c *DbClientEx) MustScalarInt(query string, args ...any) (value *int, ok bo
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarInt64(query string, args ...any) (value *int64, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -151,7 +151,7 @@ func (c *DbClientEx) MustScalarInt64(query string, args ...any) (value *int64, o
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarInt32(query string, args ...any) (value *int32, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -179,7 +179,7 @@ func (c *DbClientEx) MustScalarInt32(query string, args ...any) (value *int32, o
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarInt16(query string, args ...any) (value *int16, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -207,7 +207,7 @@ func (c *DbClientEx) MustScalarInt16(query string, args ...any) (value *int16, o
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarInt8(query string, args ...any) (value *int8, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -235,7 +235,7 @@ func (c *DbClientEx) MustScalarInt8(query string, args ...any) (value *int8, ok 
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarBool(query string, args ...any) (value *bool, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -263,7 +263,7 @@ func (c *DbClientEx) MustScalarBool(query string, args ...any) (value *bool, ok 
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarFloat32(query string, args ...any) (value *float32, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
@@ -291,7 +291,7 @@ func (c *DbClientEx) MustScalarFloat32(query string, args ...any) (value *float3
 // 若值不是目标类型，则尝试转换类型。
 func (c *DbClientEx) ScalarFloat64(query string, args ...any) (value *float64, ok bool, err error) {
 	v, ok, err := c.Scalar(query, args...)
-	if !ok || err != nil {
+	if !ok || err != nil || v == nil {
 		return
 	}
 
