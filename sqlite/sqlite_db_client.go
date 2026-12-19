@@ -56,13 +56,11 @@ func bindArgs(sqlText string, args ...any) (string, []any, error) {
 // getScanTypeFn 根据驱动配置返回一个可以正确获取 Scan 类型的函数。
 func getScanTypeFn() sqlen.GetScanTypeFunc {
 	return func(columnType *sql.ColumnType) reflect.Type {
-		// 如果 ScanType 返回 nil，使用 interface{} 或者 sql.RawBytes。
-		// 使用 interface{} 可以让驱动决定返回什么类型。
-		t := columnType.ScanType()
-		if t == nil {
-			return reflect.TypeOf(new(any)).Elem()
+		// 表达式没有声明类型，不能把第一行的 ScanType 套用到后续行。
+		if columnType.DatabaseTypeName() == "" {
+			return reflect.TypeFor[any]()
 		}
-		return t
+		return columnType.ScanType()
 	}
 }
 
