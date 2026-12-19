@@ -17,14 +17,22 @@ var _ DbClient = (*AbstractDbClient)(nil)
 //	@tran 返回一个实现了 TransactionKeeper（内嵌 DbClient 接口） 接口的对象，在上面执行的语句会在同一个事务中执行。
 //	@err 创建事务时遇到的错误。
 func (client *AbstractDbClient) CreateTransaction() (TransactionKeeper, error) {
-	tx, err := client.Db.Begin()
+	// 只限制等待连接的时间。BeginTx 的上下文会持续到事务结束，不能复用获取连接的超时。
+	ctx, cancel := context.WithTimeout(context.Background(), client.GetConnTimeout())
+	conn, err := client.Db.Conn(ctx)
+	cancel()
 	if err != nil {
+		return nil, err
+	}
+	tx, err := conn.BeginTx(context.Background(), nil)
+	if err != nil {
+		_ = conn.Close()
 		return nil, err
 	}
 
 	exer := sqlen.NewTxEnhance(tx, client.Db)
 	txDbClient := &AbstractDbClient{
-		scope:  newTransactionScope(exer),
+		scope:  newTransactionScope(exer, conn),
 		config: client.config,
 		Db:     client.Db, // Db 对象。
 		Exer:   exer,

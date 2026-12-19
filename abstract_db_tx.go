@@ -1,6 +1,7 @@
 package sqlmer
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -18,6 +19,7 @@ type abstractTransactionKeeper struct {
 type transactionState struct {
 	mu     sync.RWMutex
 	tx     *sqlen.TxEnhance
+	conn   *sql.Conn // 由最外层事务归还连接池。
 	active *transactionScope
 	nextID uint64
 }
@@ -30,8 +32,8 @@ type transactionScope struct {
 	done      bool
 }
 
-func newTransactionScope(tx *sqlen.TxEnhance) *transactionScope {
-	root := &transactionScope{transactionState: &transactionState{tx: tx}}
+func newTransactionScope(tx *sqlen.TxEnhance, conn *sql.Conn) *transactionScope {
+	root := &transactionScope{transactionState: &transactionState{tx: tx, conn: conn}}
 	root.active = root
 	return root
 }
@@ -97,6 +99,7 @@ func (t *abstractTransactionKeeper) Commit() error {
 	}
 	if s.parent == nil {
 		s.done = true
+		defer s.conn.Close()
 		return s.tx.Commit()
 	}
 
@@ -155,6 +158,7 @@ func (t *abstractTransactionKeeper) rollback() error {
 		s.active = s.active.parent
 	}
 	if s.parent == nil {
+		defer s.conn.Close()
 		return errors.Join(s.tx.Rollback(), closeErr)
 	}
 	return closeErr
