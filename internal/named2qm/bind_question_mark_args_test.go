@@ -291,3 +291,28 @@ func TestCommentDialectCache(t *testing.T) {
 		}
 	}
 }
+
+func FuzzBindUnicodeParameter(f *testing.F) {
+	for _, name := range []string{"备注", "user编号", "id", "Δ_1", "a\u0301"} {
+		f.Add(name)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		if name == "" || len(name) > 128 {
+			t.Skip()
+		}
+		for _, r := range name {
+			if r < 128 && !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
+				t.Skip()
+			}
+		}
+		const prefix = "SELECT '@备注', /* @忽略 */ "
+		sqlText, args, err := BindQuestionMarkArgs(prefix+"@"+name+",@key", map[string]any{name: 7, "key": 9})
+		first := 7
+		if name == "key" {
+			first = 9
+		}
+		if err != nil || sqlText != prefix+"?,?" || !reflect.DeepEqual(args, []any{first, 9}) {
+			t.Fatalf("name %q: got %q, %#v, %v", name, sqlText, args, err)
+		}
+	})
+}

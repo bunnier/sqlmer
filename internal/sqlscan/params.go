@@ -4,6 +4,7 @@ package sqlscan
 import (
 	"iter"
 	"strings"
+	"unicode/utf8"
 )
 
 type Dialect uint8
@@ -54,7 +55,8 @@ func (d Dialect) Parameters(query string) iter.Seq2[int, int] {
 }
 
 func isNameChar(c byte) bool {
-	return c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
+	// SQLite 允许非 ASCII 字节出现在参数名中，必须把整段 UTF-8 名称一起绑定。
+	return c >= utf8.RuneSelf || c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
 }
 
 func (d Dialect) lineComment(s string) bool {

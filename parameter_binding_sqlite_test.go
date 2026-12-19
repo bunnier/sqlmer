@@ -36,3 +36,21 @@ func TestExecuteCommentDoesNotHideParameter(t *testing.T) {
 		t.Fatalf("Scalar() = (%#v, %v, %v), want (fixed, true, nil)", value, hit, err)
 	}
 }
+
+func TestExecuteUnicodeParameterDoesNotShiftBindings(t *testing.T) {
+	db := newSqliteDbClientForAbstractDbTest(t)
+	for _, name := range []string{"备注", "note备注", "备注_1"} {
+		t.Run(name, func(t *testing.T) {
+			// 如果只绑定 @id，SQLite 会把它赋给第一个占位符，导致 WHERE 匹配所有行。
+			query := "UPDATE go_TypeTest SET varcharTest=@" + name + " WHERE id=coalesce(@id,id)"
+			if err := db.SizedExecute(1, query, map[string]any{name: name, "id": 1}); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.SliceGet("SELECT varcharTest FROM go_TypeTest WHERE id IN (1,2) ORDER BY id")
+			want := []map[string]any{{"varcharTest": name}, {"varcharTest": "行2"}}
+			if err != nil || !reflect.DeepEqual(rows, want) {
+				t.Fatalf("rows = %#v, err = %v, want %#v", rows, err, want)
+			}
+		})
+	}
+}
