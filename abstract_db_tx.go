@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"sync"
 
 	"github.com/bunnier/sqlmer/sqlen"
@@ -21,6 +22,7 @@ type transactionState struct {
 	tx     *sqlen.TxEnhance
 	conn   *sql.Conn // 由最外层事务归还连接池。
 	active *transactionScope
+	prefix uint32
 	nextID uint64
 }
 
@@ -33,7 +35,7 @@ type transactionScope struct {
 }
 
 func newTransactionScope(tx *sqlen.TxEnhance, conn *sql.Conn) *transactionScope {
-	root := &transactionScope{transactionState: &transactionState{tx: tx, conn: conn}}
+	root := &transactionScope{transactionState: &transactionState{tx: tx, conn: conn, prefix: rand.Uint32()}}
 	root.active = root
 	return root
 }
@@ -71,7 +73,9 @@ func (t *abstractTransactionKeeper) CreateTransaction() (TransactionKeeper, erro
 		return nil, fmt.Errorf("%w: close rows before savepoint: %w", ErrTran, err)
 	}
 	s.nextID++
-	name := fmt.Sprintf("sqlmer_%d", s.nextID)
+	// 同一事务内用序号保证唯一，随机前缀避免和调用方手写的保存点重名。
+	// 最长 7 + 8 + 1 + 16 = 32 个字符，兼容 SQL Server。
+	name := fmt.Sprintf("sqlmer_%08x_%x", s.prefix, s.nextID)
 	command := "SAVEPOINT"
 	if t.config.Driver == "sqlserver" {
 		command = "SAVE TRANSACTION"

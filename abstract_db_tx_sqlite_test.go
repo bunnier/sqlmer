@@ -115,3 +115,35 @@ func TestNestedRollbackInvalidatesPendingRows(t *testing.T) {
 		t.Fatalf("row count after rollback = %v, %v, want 2", n, err)
 	}
 }
+
+func TestRollbackKeepsSavepointsSeparateFromCaller(t *testing.T) {
+	db := newSqliteDbClientForAbstractDbTest(t)
+	outer, err := db.CreateTransaction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outer.Close()
+	inner, err := outer.CreateTransaction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inner.Close()
+	for _, query := range []string{
+		"DELETE FROM go_TypeTest WHERE id=1",
+		"SAVEPOINT sqlmer_1",
+		"DELETE FROM go_TypeTest WHERE id=2",
+	} {
+		if _, err := inner.Execute(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := inner.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := outer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, err := db.Scalar("SELECT COUNT(*) FROM go_TypeTest WHERE id IN (1,2)"); err != nil || n != int64(2) {
+		t.Fatalf("after inner rollback row count = %v, %v, want 2", n, err)
+	}
+}
