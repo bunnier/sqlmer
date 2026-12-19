@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/bunnier/sqlmer/sqlen"
 	"github.com/cmstar/go-conv"
 )
 
@@ -482,13 +483,23 @@ func (c *DbClientEx) ListType(elemTyp reflect.Type, query string, args ...any) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close() // This error is ignored.
+	return c.scanList(rows, elemTyp)
+}
+
+// scanList 统一处理 ListType、ListOf 和泛型列表查询的映射、迭代和游标关闭。
+func (c *DbClientEx) scanList(rows *sqlen.EnhanceRows, elemTyp reflect.Type) (result any, err error) {
+	defer func() {
+		if closeErr := rows.Close(); err == nil && closeErr != nil {
+			result, err = nil, closeErr
+		}
+	}()
 
 	underTyp := elemTyp
 	for underTyp.Kind() == reflect.Ptr {
 		underTyp = underTyp.Elem()
 	}
-	complex := !conv.IsSimpleType(underTyp)
+	// 二进制值是单列数据，保留空字节串和 NULL 的区别。
+	complex := !conv.IsSimpleType(underTyp) && underTyp != reflect.TypeFor[[]byte]()
 	vList := reflect.MakeSlice(reflect.SliceOf(elemTyp), 0, 0)
 
 	var fields []reflect.StructField
@@ -535,7 +546,11 @@ func (c *DbClientEx) ListType(elemTyp reflect.Type, query string, args ...any) (
 			return nil, err
 		}
 
-		vList = reflect.Append(vList, reflect.ValueOf(item))
+		value := reflect.ValueOf(item)
+		if !value.IsValid() || !value.Type().AssignableTo(elemTyp) {
+			return nil, fmt.Errorf("sqlmer: converter returned %T, want %v", item, elemTyp)
+		}
+		vList = reflect.Append(vList, value)
 	}
 
 	err = rows.Err()

@@ -123,3 +123,67 @@ func TestScalarAsErrors(t *testing.T) {
 	}
 	assertGenericPanic(t, func() { c.MustScalarAs[int]("SELECT @p1") }, sqlmer.ErrParseParamFailed)
 }
+
+func TestListAs(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	const query = "SELECT id AS user_id, varcharTest AS display_name FROM go_TypeTest WHERE id IN (@ids) ORDER BY id"
+	args := map[string]any{"ids": []int{1, 2}}
+	want := []genericUser{{1, "行1"}, {2, "行2"}}
+	got, err := c.ListAs[genericUser](query, args)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("list = %#v, %v", got, err)
+	}
+	ptrs := c.MustListAsContext[*genericUser](t.Context(), query, args)
+	if !reflect.DeepEqual(ptrs, []*genericUser{&want[0], &want[1]}) {
+		t.Fatalf("pointer list = %#v", ptrs)
+	}
+	if ids := c.MustListAs[int](query, args); !reflect.DeepEqual(ids, []int{1, 2}) {
+		t.Fatalf("ids=%v", ids)
+	}
+	if empty, err := c.ListAsContext[genericUser](t.Context(), query, map[string]any{"ids": []int{}}); err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty list = %#v, %v", empty, err)
+	}
+	if nullable, err := c.ListAs[*int]("SELECT NULL UNION ALL SELECT 0"); err != nil || len(nullable) != 2 || nullable[0] != nil || nullable[1] == nil || *nullable[1] != 0 {
+		t.Fatalf("nullable = %#v, %v", nullable, err)
+	}
+	if blobs, err := c.ListAs[[]byte]("SELECT x'' UNION ALL SELECT NULL UNION ALL SELECT x'42'"); err != nil || !reflect.DeepEqual(blobs, [][]byte{{}, nil, {0x42}}) {
+		t.Fatalf("blobs = %#v, %v", blobs, err)
+	}
+}
+
+func TestListAsErrors(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	if got, err := c.ListAs[int]("SELECT 1 UNION ALL SELECT 'bad'"); err == nil || got != nil {
+		t.Errorf("partial conversion = %#v, %v", got, err)
+	}
+	if got, err := c.ListAs[genericUser]("SELECT 1 AS UserId, 2 AS user_id"); err == nil || got != nil {
+		t.Errorf("ambiguous aliases = %#v, %v", got, err)
+	}
+	if got, err := c.ListAs[int]("SELECT 1 UNION ALL SELECT abs(-9223372036854775808)"); !errors.Is(err, sqlmer.ErrExecutingSql) || got != nil {
+		t.Errorf("iteration = %#v, %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.ListAsContext[int](ctx, "SELECT 1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled: %v", err)
+	}
+	assertGenericPanic(t, func() { c.MustListAs[int]("SELECT @p1") }, sqlmer.ErrParseParamFailed)
+}
+
+func TestListAsCustomConversion(t *testing.T) {
+	c := getSqliteClientExForTest(t)
+	c.Conv.Conf.CustomConverters = []conv.ConvertFunc{
+		func(src any, typ reflect.Type) (any, error) {
+			if typ == reflect.TypeFor[genericUser]() {
+				return genericUser{Name: src.(map[string]any)["label"].(string)}, nil
+			}
+			return nil, nil
+		},
+	}
+	const query = "SELECT 'Alice' AS label"
+	got, err := c.ListAs[genericUser](query)
+	legacy, legacyErr := c.ListOf(genericUser{}, query)
+	if err != nil || legacyErr != nil || !reflect.DeepEqual(got, []genericUser{{Name: "Alice"}}) || !reflect.DeepEqual(got, legacy) {
+		t.Fatalf("ListAs = %#v, %v. ListOf = %#v, %v", got, err, legacy, legacyErr)
+	}
+}

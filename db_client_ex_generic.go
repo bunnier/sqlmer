@@ -8,6 +8,8 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+
+	"github.com/bunnier/sqlmer/sqlen"
 )
 
 // GetAs 将第一行映射为 T（例如 User、*User 或 map[string]any）。
@@ -96,4 +98,45 @@ func (c *DbClientEx) MustScalarAs[T any](query string, args ...any) (*T, bool) {
 // MustScalarAsContext 与 ScalarAsContext 相同，发生错误时 panic。
 func (c *DbClientEx) MustScalarAsContext[T any](ctx context.Context, query string, args ...any) (*T, bool) {
 	return mustAs(c.ScalarAsContext[T](ctx, query, args...))
+}
+
+// ListAs 将所有行映射为 []T，未命中时返回非 nil 的空切片。
+// 结构体按列名映射，简单类型和 []byte 只读取第一列。可空数字可使用 *int 等指针类型。
+func (c *DbClientEx) ListAs[T any](query string, args ...any) ([]T, error) {
+	return c.listAs[T](c.Rows(query, args...))
+}
+
+// ListAsContext 与 ListAs 相同，使用调用方的上下文。
+func (c *DbClientEx) ListAsContext[T any](ctx context.Context, query string, args ...any) ([]T, error) {
+	return c.listAs[T](c.RowsContext(ctx, query, args...))
+}
+
+func (c *DbClientEx) listAs[T any](rows *sqlen.EnhanceRows, err error) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.scanList(rows, reflect.TypeFor[T]())
+	if err != nil {
+		return nil, err
+	}
+	// scanList 使用指定元素类型创建切片。
+	return result.([]T), nil
+}
+
+// MustListAs 与 ListAs 相同，发生错误时 panic。
+func (c *DbClientEx) MustListAs[T any](query string, args ...any) []T {
+	list, err := c.ListAs[T](query, args...)
+	if err != nil {
+		panic(err)
+	}
+	return list
+}
+
+// MustListAsContext 与 ListAsContext 相同，发生错误时 panic。
+func (c *DbClientEx) MustListAsContext[T any](ctx context.Context, query string, args ...any) []T {
+	list, err := c.ListAsContext[T](ctx, query, args...)
+	if err != nil {
+		panic(err)
+	}
+	return list
 }
