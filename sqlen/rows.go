@@ -148,17 +148,36 @@ func (r *EnhanceRows) Close() error {
 		return nil
 	}
 	err := r.Rows.Close()
+	r.release()
+	return r.wrap(err)
+}
+
+func (r *EnhanceRows) release() {
 	if r.tx != nil {
 		r.tx.mu.Lock()
 		delete(r.tx.openRows, r.Rows)
 		r.tx.mu.Unlock()
 	}
-	return r.wrap(err)
+}
+
+// Next 仅在最后一个结果集读完时释放游标，不能提前消费下一个结果集。
+func (r *EnhanceRows) Next() bool {
+	if r.Rows.Next() {
+		return true
+	}
+	// database/sql 会在最终 EOF 或迭代出错时自动关闭 Rows，关闭后 Columns 返回错误。
+	if r.tx != nil {
+		if _, err := r.Rows.Columns(); err != nil {
+			r.release()
+		}
+	}
+	return false
 }
 
 // NextResultSet 切换结果集，列数、列名和扫描类型必须随新结果集重新获取。
 func (r *EnhanceRows) NextResultSet() bool {
 	if !r.Rows.NextResultSet() {
+		r.release()
 		return false
 	}
 	r.columnMetaSlice = nil
