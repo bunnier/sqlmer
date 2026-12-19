@@ -71,3 +71,6 @@ jobs:
         env:
           SQLMER_REQUIRE_TEST_DB: "1"
         run: go test -race -count=1 ./...
+
+      - name: Fuzz parameter binding
+        run: go test -run '^$' -fuzz '^FuzzBindUnicodeParameter$' -fuzztime=5s -parallel=2 ./internal/named2qm
