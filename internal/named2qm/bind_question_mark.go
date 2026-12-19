@@ -164,7 +164,8 @@ func (parsed ParsedResult) extendInParams(params []any, dialect sqlscan.Dialect)
 		}
 
 		if expanded == nil {
-			expanded = make([]any, 0, len(params))
+			// 用首个切片的长度估算最终容量，避免大型 IN 列表反复扩容。
+			expanded = make([]any, 0, len(params)+value.Len()-1)
 		}
 		offset := parsed.offsets[i]
 		fixed.WriteString(parsed.Sql[last:offset])
