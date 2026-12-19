@@ -58,6 +58,39 @@ fmt.Println(users)
 - 支持将结果直接映射到 Go struct；
 - 不需要手写 `rows.Scan(...)` 等重复样板代码。
 
+### Go 1.27 泛型查询与渐进迁移
+
+用 Go 1.27 或更高版本编译时，已有的 `*sqlmer.DbClientEx` 和 `*sqlmer.TransactionKeeperEx` 可以直接调用泛型方法。构造方式、依赖注入和事务管理都保持原样。可以先迁移一条查询，让旧代码继续使用同一个客户端。
+
+| 原有调用 | 泛型调用 | 泛型返回值 |
+| --- | --- | --- |
+| `db.GetStruct(&user, q, args...)` | `db.GetAs[User](q, args...)` | `(User, bool, error)` |
+| `db.ListOf(User{}, q, args...)` | `db.ListAs[User](q, args...)` | `([]User, error)` |
+| `db.ScalarInt(q, args...)` | `db.ScalarAs[int](q, args...)` | `(*int, bool, error)` |
+
+```go
+// db 仍是项目中已有的 *sqlmer.DbClientEx。
+type User struct {
+    Id   int64
+    Name string
+}
+
+func loadUsers(ctx context.Context, db *sqlmer.DbClientEx, ids []int64) ([]User, error) {
+    return db.ListAsContext[User](ctx,
+        "SELECT id, name FROM users WHERE id IN (@ids) ORDER BY id",
+        map[string]any{"ids": ids})
+}
+```
+
+- `GetAs[User]` 按列名和 `conv` 标签映射第一行。无行时返回零值、`false` 和 `nil`。需要指针时用 `GetAs[*User]`。
+- `ListAs[User]` 返回 `[]User`，无行时返回非 nil 的空切片。查询单列可以用 `ListAs[int64]`，可空数字列可以用 `ListAs[*int64]`。
+- `ScalarAs[int]` 读取第一行第一列。先检查错误，再看是否命中。未命中返回 `(nil, false, nil)`，命中 SQL NULL 返回 `(nil, true, nil)`，命中 0 时返回指向 0 的指针。
+- 三个方法都提供 `Context`、`Must` 和 `Must...Context` 形式。例如 `tx.MustListAs[User](q)` 直接返回 `[]User`，`tx.MustGetAsContext[User](ctx, q)` 返回 `(User, bool)`。仅在出现错误时 panic。
+
+泛型方法属于具体类型。`DbClient` 和 `TransactionKeeper` 接口保持原样。持有基础接口时，使用现有的 `sqlmer.Extend(raw)` 或 `sqlmer.ExtendTx(tx)`。已经持有扩展客户端时，直接调用即可保留已配置的转换规则。
+
+模块仍支持 Go 1.25。使用 Go 1.25 或 1.26 编译时，原有 API 继续可用。如果业务代码也需要支持旧工具链，可将使用泛型方法的文件加上 `//go:build go1.27`，并为旧版本保留对应实现。
+
 ### 核心特性
 
 - **面向原生 SQL**：核心交互以原生 SQL 语句为基础，提供灵活的结果映射能力，让数据库操作更加简单高效；
@@ -240,8 +273,8 @@ func ormDemo() {
 
 	// 获取一个列表。
 	//
-	// 由于 Golang 不支持方法级的泛型，这里需要通过第一个参数传入一个模板（这里是 Row{} ），指定需要将数据行映射到什么类型；
-	// API 返回模板类型的 slice ，以 any 表示，需要再进行类型转换（这里是 []Row ）。
+	// ListOf 使用模板指定目标类型，兼容 Go 1.25 和 1.26。
+	// Go 1.27 起也可以写 rows := clientEx.MustListAs[Row]("SELECT * FROM demo")。
 	rows := clientEx.MustListOf(Row{}, "SELECT * FROM demo").([]Row)
 	fmt.Println("Rows:")
 	for _, v := range rows {
@@ -420,7 +453,7 @@ func decoratedDemo() {
 
 ## 测试用例
 
-向 `main` 推送代码，或创建、重新打开和更新任意目标分支的 PR 时，GitHub Actions 会构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
+向 `main` 推送代码，或创建、重新打开和更新任意目标分支的 PR 时，GitHub Actions 会分别使用 Go 1.25 和 Go 1.27 构建项目、运行 `go vet`，并使用 SQLite、MySQL 和 SQL Server 执行全量竞态测试。也可以在 Actions 的 **Go** 工作流中手动运行。
 
 GitHub Actions 为 `mysql` 和 `wrap` 分别准备独立的测试库，使用 `SQLMER_REQUIRE_TEST_DB=1 go test -race -count=1 ./...` 并行运行。在本地配置可选的 `wrap_mysql` 时，请指定与 `mysql` 不同的测试库。省略该配置时两个包共用测试表，需使用 `go test -race -count=1 -p 1 ./...` 串行运行。SQLite 使用临时目录并自动清理。
 
