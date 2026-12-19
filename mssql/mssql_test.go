@@ -73,3 +73,10 @@ func TestBindMsSqlArgsComments(t *testing.T) {
 		t.Fatalf("bindArgs() = %q, %#v, %v", got, args, err)
 	}
 }
+
+func TestBindMsSqlNilArgument(t *testing.T) {
+	query, args, err := bindArgs("SELECT @p1", nil)
+	if err != nil || query != "SELECT @p1" || !reflect.DeepEqual(args, []any{nil}) {
+		t.Fatalf("got %q %#v %v", query, args, err)
+	}
+}

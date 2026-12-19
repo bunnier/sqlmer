@@ -80,7 +80,7 @@ func bindArgs(sqlText string, args ...any) (string, []any, error) {
 	}
 
 	// 多个参数的情况，必然是索引参数，反之则为命名参数。
-	if len(args) > 1 || reflect.TypeOf(args[0]).Kind() != reflect.Map {
+	if len(args) > 1 || reflect.ValueOf(args[0]).Kind() != reflect.Map {
 		// 下面循环用于判断参数中是否有需要展开的参数。
 		var hasSliceParam bool
 		for i := 0; i < len(args); i++ {

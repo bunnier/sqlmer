@@ -116,56 +116,40 @@ func preHandleArgs(args ...any) ([]any, error) {
 
 // 检查参数类型是否需要合并处理。
 func needMergeArgs(args ...any) bool {
-	hasMap := false // 判断是否有 map 参数。
-	for i, arg := range args {
-		argType := reflect.TypeOf(arg)
-		if argType.Kind() == reflect.Ptr {
-			argType = argType.Elem()
-		}
-
-		// 如果是 map 类型参数。
-		if argType.Kind() == reflect.Map {
-			if i > 0 { // 如果不是第一个参数就是 map，需要合并。
+	for _, arg := range args {
+		// nil 和空指针的 Kind 为 Invalid，按位置参数处理。
+		v := reflect.Indirect(reflect.ValueOf(arg))
+		switch v.Kind() {
+		case reflect.Map:
+			return len(args) > 1 || reflect.ValueOf(arg).Kind() == reflect.Ptr
+		case reflect.Struct:
+			if !reflect.TypeFor[time.Time]().ConvertibleTo(v.Type()) {
 				return true
 			}
-			hasMap = true
-			continue
-		}
-
-		// 如果是非 time.Time 的结构体，需要合并。
-		if argType.Kind() == reflect.Struct && !reflect.TypeOf(time.Time{}).ConvertibleTo(argType) {
-			return true
-		}
-
-		// 如果已经有 map 且遇到其他类型参数，需要合并。
-		if hasMap {
-			return true
 		}
 	}
-
 	return false
 }
 
 // 处理单个参数。
 func handleSingleArg(paramsMap map[string]any, arg any, indexParamCount *int) error {
-	argType := reflect.TypeOf(arg)
-
-	// 处理指针类型。
-	if argType.Kind() == reflect.Ptr {
-		argType = argType.Elem()
-		arg = reflect.ValueOf(arg).Elem().Interface()
+	v := reflect.Indirect(reflect.ValueOf(arg))
+	if v.IsValid() {
+		arg = v.Interface()
+	} else {
+		arg = nil
 	}
 
 	switch {
 	// 处理 map 类型参数。
-	case argType.Kind() == reflect.Map:
+	case v.Kind() == reflect.Map:
 		argMap := arg.(map[string]any)
 		for k, v := range argMap {
 			paramsMap[k] = v
 		}
 
 	// 处理结构体类型参数。
-	case argType.Kind() == reflect.Struct && !reflect.TypeOf(time.Time{}).ConvertibleTo(argType):
+	case v.Kind() == reflect.Struct && !reflect.TypeFor[time.Time]().ConvertibleTo(v.Type()):
 		argMap, err := dbConv.StructToMap(arg)
 		if err != nil {
 			return err

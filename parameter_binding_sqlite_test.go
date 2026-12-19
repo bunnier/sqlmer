@@ -54,3 +54,18 @@ func TestExecuteUnicodeParameterDoesNotShiftBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestNilParameter(t *testing.T) {
+	db := newSqliteDbClientForAbstractDbTest(t)
+	for _, args := range [][]any{
+		{nil},
+		{map[string]any{"k": 1}, nil},
+		{nil, map[string]any{"k": 1}},
+		{map[string]any{}, (*int)(nil)},
+	} {
+		v, ok, err := db.Scalar("SELECT @p1", args...)
+		if err != nil || !ok || v != nil {
+			t.Errorf("Scalar(%#v) = (%v, %t, %v), want (nil, true, nil)", args, v, ok, err)
+		}
+	}
+}
